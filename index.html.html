@@ -1,0 +1,3244 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ระบบวางแผนปักเสาไฟฟ้าหน้างาน (Field Pole Staking)</title>
+
+  <!-- Google Fonts: Prompt & Sarabun for High-Legibility Thai Engineering UI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS & JS for Interactive Satellite / Street Mapping -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Sarabun', 'sans-serif'],
+            display: ['Prompt', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              800: '#162f56',
+              900: '#0f2342',
+              950: '#09162b',
+            },
+            volt: {
+              400: '#fbbf24',
+              500: '#f59e0b',
+              600: '#d97706',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    html, body {
+      height: 100%;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #0f2342;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #map {
+      height: 100%;
+      width: 100%;
+      z-index: 1;
+    }
+
+    /* Custom Leaflet DivIcon Styles for Poles */
+    .pole-marker-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .pole-symbol-stage {
+      position: relative;
+      width: 36px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* FOUNDATION(เทโคน): Square concrete footing frame around pole */
+    .acc-foundation-ring {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border: 2px solid #f59e0b;
+      background: rgba(245, 158, 11, 0.22);
+      border-radius: 4px;
+      pointer-events: none;
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.45);
+    }
+
+    /* สมอบก (Guy): Anchor wire & ground bar extending to the right */
+    .acc-guy-wire {
+      position: absolute;
+      right: 1px;
+      top: 50%;
+      width: 10px;
+      height: 2px;
+      background: #38bdf8;
+      transform: translateY(-50%);
+      box-shadow: 0 0 2px #0f2342;
+      pointer-events: none;
+    }
+    .acc-guy-wire::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: -3px;
+      width: 2.5px;
+      height: 8px;
+      background: #38bdf8;
+      border-radius: 1px;
+    }
+
+    /* STUB: Small square block attached directly to the pole, matching pole status color */
+    .acc-stub-bar {
+      position: absolute;
+      right: calc(50% + 7px);
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      transform: translateY(-50%);
+      border: 1px solid #ffffff;
+      border-radius: 0px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    /* โคมไฟ (Streetlight): 4 diagonal corner rays extending from the 4 corners of the square pole */
+    .acc-lamp-icon {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 27px;
+      height: 27px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Lightning Arrester: Custom SVG standard symbol */
+    .acc-arrester-icon {
+      position: absolute;
+      top: -13px;
+      right: 1px;
+      width: 13px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.95));
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    .pole-pin {
+      width: 15px;
+      height: 15px;
+      border-radius: 0px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Prompt', sans-serif;
+      font-weight: 700;
+      font-size: 8px;
+      line-height: 1;
+      color: #ffffff;
+      border: 1.5px solid #ffffff;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.45);
+      position: relative;
+      z-index: 3;
+      transition: box-shadow 0.15s ease;
+    }
+
+    .pole-pin.editing-unlocked {
+      border-color: #fbbf24;
+      box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.55), 0 3px 8px rgba(0,0,0,0.6);
+    }
+
+    .pole-pin.selected {
+      box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.55), 0 2px 8px rgba(0,0,0,0.6);
+      z-index: 999 !important;
+    }
+
+    /* Span Distance Label on Map */
+    .span-distance-label {
+      background: rgba(255, 255, 255, 0.94);
+      color: #0f2342;
+      font-family: 'Prompt', sans-serif;
+      font-weight: 600;
+      font-size: 9px;
+      line-height: 1.1;
+      padding: 1px 5px;
+      border-radius: 9999px;
+      border: 1px solid #0f2342;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      transition: transform 0.12s ease;
+    }
+
+    .span-distance-label:hover {
+      transform: scale(1.08);
+      background: #fef3c7;
+      border-color: #d97706;
+    }
+
+    .span-distance-label.manual {
+      background: #fef3c7;
+      border-color: #d97706;
+      color: #92400e;
+    }
+
+    /* GPS Pulse Marker */
+    .gps-dot {
+      width: 18px;
+      height: 18px;
+      background-color: #2563eb;
+      border: 3px solid #ffffff;
+      border-radius: 50%;
+      box-shadow: 0 0 10px rgba(37, 99, 235, 0.8);
+      position: relative;
+    }
+
+    .gps-dot::after {
+      content: '';
+      position: absolute;
+      top: -9px;
+      left: -9px;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background-color: rgba(37, 99, 235, 0.35);
+      animation: gpsPulse 2s infinite ease-out;
+    }
+
+    @keyframes gpsPulse {
+      0% { transform: scale(0.6); opacity: 0.9; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #94a3b8;
+      border-radius: 3px;
+    }
+
+    /* Bottom Sheet Smooth Transition */
+    .drawer-transition {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .leaflet-control-attribution {
+      font-size: 10px !important;
+      background: rgba(255,255,255,0.75) !important;
+    }
+  </style>
+</head>
+<body class="text-slate-900 select-none">
+
+  <!-- Main Workspace Wrapper (Hidden on initial startup until user selects profile & folder) -->
+  <div id="workspaceContainer" class="hidden relative w-full h-full flex flex-col md:flex-row overflow-hidden">
+
+    <!-- Top Header Bar -->
+    <header class="absolute top-0 left-0 right-0 z-30 pointer-events-none p-2.5 sm:p-3 flex items-center justify-between gap-2">
+      <!-- Project Title & Quick Stats -->
+      <div class="pointer-events-auto bg-navy-900/95 backdrop-blur-md text-white px-3 py-2 rounded-2xl shadow-lg border border-white/15 flex items-center gap-2.5 max-w-[66%] sm:max-w-lg">
+        <button onclick="openProjectManagerModal()" 
+          class="bg-volt-500 hover:bg-volt-400 active:scale-95 text-navy-950 px-2.5 py-2 rounded-xl shrink-0 shadow-inner transition flex items-center justify-center gap-1 font-display font-bold text-xs"
+          title="กลับสู่หน้าแฟ้มงานทั้งหมด">
+          <i data-lucide="arrow-left" class="w-4 h-4 stroke-[2.5]"></i>
+          <span class="hidden sm:inline">แฟ้มงาน</span>
+        </button>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5">
+            <input id="projectNameInput" type="text" value="โครงการปักเสาขยายเขตไฟฟ้า" 
+              class="bg-transparent font-display font-bold text-sm sm:text-base text-white focus:outline-none focus:bg-white/15 focus:ring-1 focus:ring-volt-400 rounded px-1.5 py-0.5 -ml-1 truncate w-full transition"
+              title="คลิกเพื่อแก้ไขชื่องาน" />
+            <button type="button" onclick="focusProjectNameInput()" class="text-slate-300 hover:text-volt-400 p-1 rounded-lg hover:bg-white/10 shrink-0 transition" title="แก้ไขชื่องาน">
+              <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="flex items-center gap-2 sm:gap-2.5 text-xs text-slate-300 mt-0.5 font-medium truncate">
+            <span id="headerWorkOrderBadge" class="hidden bg-white/15 text-volt-300 px-1.5 py-0.2 rounded text-[10px] font-display font-semibold shrink-0"></span>
+            <span class="flex items-center gap-1 text-volt-400 shrink-0">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+              <strong id="headerPoleCount">0</strong> ต้น
+            </span>
+            <span class="text-slate-500">|</span>
+            <span class="flex items-center gap-1 text-emerald-400 shrink-0">
+              <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+              <strong id="headerTotalDist">0.0</strong> ม.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Right Quick Action Buttons -->
+      <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+        <!-- Save Job & Return to Folders Home Button -->
+        <button onclick="saveAndReturnToFolders()" 
+          class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-display font-bold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-lg border border-emerald-400/50 flex items-center gap-1.5 transition"
+          title="บันทึกข้อมูลงานนี้และกลับไปหน้าสร้างแฟ้มงาน">
+          <i data-lucide="save" class="w-4 h-4 stroke-[2.5]"></i>
+          <span>บันทึกงาน</span>
+        </button>
+
+        <!-- Back to Folders Home Button -->
+        <button onclick="openProjectManagerModal()" 
+          class="bg-white/95 hover:bg-slate-100 active:scale-95 text-navy-900 font-display font-bold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200 flex items-center gap-1.5 transition"
+          title="กลับหน้าหลักเพื่อเลือกแฟ้มงานหรือเพิ่มงานใหม่">
+          <i data-lucide="folders" class="w-4 h-4 text-volt-600 stroke-[2.3]"></i>
+          <span class="hidden md:inline">แฟ้มงานทั้งหมด</span>
+          <span class="md:hidden">แฟ้มงาน</span>
+        </button>
+
+        <!-- Map Layer Toggle -->
+        <button id="btnToggleLayer" onclick="toggleMapLayer()" 
+          class="bg-white/95 hover:bg-slate-100 active:scale-95 text-navy-900 font-display font-semibold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200 flex items-center gap-1.5 transition"
+          title="สลับแผนที่ดาวเทียม / แผนที่ถนน">
+          <i data-lucide="layers" class="w-4 h-4 text-volt-600"></i>
+          <span id="layerLabel" class="hidden sm:inline">ดาวเทียม</span>
+        </button>
+
+        <!-- Summary & Export Modal Trigger -->
+        <button onclick="openSummaryModal()" 
+          class="bg-navy-900/95 hover:bg-navy-800 active:scale-95 text-white font-display font-semibold text-xs sm:text-sm px-3 sm:px-3.5 py-2.5 rounded-2xl shadow-lg border border-white/15 flex items-center gap-1.5 transition"
+          title="สรุปข้อมูลและส่งออกรายงาน">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-volt-400"></i>
+          <span class="hidden sm:inline">สรุป/ส่งออก</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Banner -->
+    <div id="modeBanner" class="hidden absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-volt-500 text-navy-950 font-display font-bold text-xs sm:text-sm px-4 py-2 rounded-full shadow-xl border-2 border-navy-900 flex items-center gap-2 whitespace-nowrap animate-bounce">
+      <i data-lucide="compass" class="w-4 h-4"></i>
+      <span id="modeBannerText">แตะบนแผนที่เพื่อกำหนดทิศทางเสาต้นถัดไป</span>
+      <button onclick="cancelMapPickMode()" class="ml-1 bg-navy-900 text-white rounded-full p-0.5 hover:bg-navy-800">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+
+    <!-- Map Area -->
+    <main class="relative flex-1 h-full w-full">
+      <div id="map"></div>
+
+      <!-- Floating Map Controls (Right Side) -->
+      <div class="absolute right-3 top-20 sm:top-24 z-20 flex flex-col gap-2">
+        <button id="btnGpsTrack" onclick="toggleGpsTracking()" 
+          class="w-12 h-12 bg-white hover:bg-slate-50 active:scale-95 text-navy-900 rounded-2xl shadow-lg border border-slate-200 flex items-center justify-center transition relative"
+          title="ระบุตำแหน่ง GPS ปัจจุบัน">
+          <i id="gpsIcon" data-lucide="crosshair" class="w-6 h-6 text-blue-600"></i>
+          <span id="gpsPulseDot" class="hidden absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-blue-600 rounded-full animate-ping"></span>
+        </button>
+
+        <button onclick="fitAllPoles()" 
+          class="w-12 h-12 bg-white hover:bg-slate-50 active:scale-95 text-navy-900 rounded-2xl shadow-lg border border-slate-200 flex items-center justify-center transition"
+          title="ขยายดูเสาทั้งหมดในโครงการ">
+          <i data-lucide="maximize-2" class="w-5 h-5 text-slate-700"></i>
+        </button>
+
+        <button id="btnTapPinMode" onclick="toggleTapPinMode()" 
+          class="w-12 h-12 bg-volt-500 hover:bg-volt-400 active:scale-95 text-navy-950 rounded-2xl shadow-lg border-2 border-navy-900 flex flex-col items-center justify-center transition"
+          title="โหมดแตะแผนที่เพื่อปักเสา">
+          <i data-lucide="map-pin-plus" class="w-5 h-5 stroke-[2.5]"></i>
+          <span class="text-[9px] font-display font-bold leading-none mt-0.5">ปักเสา</span>
+        </button>
+      </div>
+
+      <!-- Floating Primary Field Action Bar -->
+      <div id="floatingGpsAction" class="absolute bottom-24 md:bottom-6 left-3 right-3 md:left-6 md:right-auto z-20 flex flex-wrap items-center gap-2 pointer-events-none">
+        <button onclick="pinAtCurrentGps()" 
+          class="pointer-events-auto bg-navy-900 hover:bg-navy-800 active:scale-95 text-white font-display font-bold text-sm px-4 py-3 rounded-2xl shadow-xl border-2 border-volt-400 flex items-center gap-2 transition">
+          <span class="bg-volt-500 text-navy-950 p-1 rounded-lg">
+            <i data-lucide="navigation" class="w-4 h-4 fill-current"></i>
+          </span>
+          <span>ปักเสาที่ตำแหน่ง GPS ฉัน</span>
+          <span id="gpsAccuracyBadge" class="text-[11px] font-normal bg-white/15 px-2 py-0.5 rounded-full text-volt-300 hidden">±0ม.</span>
+        </button>
+
+        <button onclick="openAutoPlaceModal()" 
+          class="pointer-events-auto bg-white/95 hover:bg-slate-50 active:scale-95 text-navy-900 font-display font-bold text-sm px-3.5 py-3 rounded-2xl shadow-xl border border-slate-300 flex items-center gap-1.5 transition">
+          <i data-lucide="compass" class="w-4 h-4 text-volt-600"></i>
+          <span>วางเสาตามระยะ</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Collapsible Control Panel -->
+    <aside id="controlDrawer" 
+      class="drawer-transition fixed md:static bottom-0 left-0 right-0 z-30 bg-white md:w-[400px] lg:w-[430px] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col max-h-[82vh] md:max-h-full">
+      
+      <!-- Drag / Collapse Handle Bar (Mobile) -->
+      <div onclick="toggleDrawer()" class="md:hidden w-full pt-2.5 pb-1.5 px-4 flex flex-col items-center cursor-pointer bg-slate-50 rounded-t-3xl border-b border-slate-200">
+        <div class="w-12 h-1.5 bg-slate-300 rounded-full mb-1.5"></div>
+        <div class="w-full flex items-center justify-between text-xs font-display font-semibold text-navy-900">
+          <span id="drawerSummaryTitle" class="flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-volt-600"></i>
+            แผงควบคุมหน้างาน
+          </span>
+          <span id="drawerToggleHint" class="text-slate-500 flex items-center gap-1">
+            <span>ย่อ/ขยาย</span>
+            <i id="drawerChevron" data-lucide="chevron-down" class="w-4 h-4"></i>
+          </span>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="grid grid-cols-3 bg-navy-900 text-slate-300 p-1.5 gap-1 shrink-0">
+        <button onclick="switchTab('pole')" id="tabBtn-pole" 
+          class="tab-btn py-2 px-2 rounded-xl font-display font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 bg-volt-500 text-navy-950 shadow transition">
+          <i data-lucide="map-pin" class="w-4 h-4"></i>
+          <span>ข้อมูลเสา</span>
+        </button>
+        <button onclick="switchTab('span')" id="tabBtn-span" 
+          class="tab-btn py-2 px-2 rounded-xl font-display font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 hover:bg-white/10 transition">
+          <i data-lucide="git-commit-horizontal" class="w-4 h-4"></i>
+          <span>ช่วงสาย (<span id="tabSpanCount">0</span>)</span>
+        </button>
+        <button onclick="switchTab('list')" id="tabBtn-list" 
+          class="tab-btn py-2 px-2 rounded-xl font-display font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 hover:bg-white/10 transition">
+          <i data-lucide="list-ordered" class="w-4 h-4"></i>
+          <span>รายการ (<span id="tabPoleCount">0</span>)</span>
+        </button>
+      </div>
+
+      <!-- Drawer Scrollable Body -->
+      <div id="drawerBody" class="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50">
+        
+        <!-- TAB 1: SELECTED POLE EDITOR -->
+        <div id="tabContent-pole" class="space-y-4">
+          <div id="noPoleSelectedState" class="bg-white rounded-2xl p-6 text-center border border-slate-200 shadow-sm space-y-3">
+            <div class="w-14 h-14 bg-amber-100 text-volt-600 rounded-2xl flex items-center justify-center mx-auto">
+              <i data-lucide="map-pin-plus" class="w-7 h-7"></i>
+            </div>
+            <h3 class="font-display font-bold text-navy-900 text-base">ยังไม่ได้เลือกต้นเสา</h3>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              แตะบนแผนที่เพื่อปักหมุดเสาใหม่ กดปุ่ม <strong>"ปักเสาที่ตำแหน่ง GPS ฉัน"</strong> หรือเลือกเสาที่มีอยู่แล้วเพื่อแก้ไขข้อมูล
+            </p>
+            <div class="pt-2 flex flex-col sm:flex-row gap-2 justify-center">
+              <button onclick="pinAtMapCenter()" class="bg-navy-900 text-white font-display font-semibold text-xs px-4 py-2.5 rounded-xl hover:bg-navy-800 transition flex items-center justify-center gap-1.5">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-volt-400"></i>
+                ปักเสาที่กึ่งกลางจอแผนที่
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Pole Form -->
+          <div id="poleEditorForm" class="hidden space-y-3.5">
+            <div class="flex items-center justify-between bg-navy-900 text-white px-3.5 py-2 rounded-xl shadow-sm">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-volt-400 animate-pulse"></span>
+                <span id="activePoleLabel" class="font-display font-bold text-xs sm:text-sm text-volt-400">กำลังทำงาน: เสาต้นที่ 1</span>
+              </div>
+              <span id="activePoleCodeBadge" class="text-[11px] font-display font-semibold bg-white/15 text-slate-200 px-2 py-0.5 rounded-md">R2 DEGREE</span>
+            </div>
+
+            <!-- Position Lock / Edit & Rotation Control Card -->
+            <div id="polePositionControlCard" class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-sm space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span id="poleLockStatusIcon" class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <i data-lucide="lock" class="w-4 h-4"></i>
+                  </span>
+                  <div>
+                    <div id="poleLockStatusTitle" class="text-xs font-display font-bold text-navy-900">บันทึกตำแหน่งเสาแล้ว (ล็อกอยู่)</div>
+                    <div id="poleLockStatusDesc" class="text-[11px] text-slate-500">กดปุ่มแก้ไขเพื่อลากย้ายจุดหรือหมุนมุมเสา</div>
+                  </div>
+                </div>
+                <button id="btnTogglePoleEdit" onclick="toggleSelectedPoleEditMode()"
+                  class="px-3 py-2 rounded-xl bg-volt-500 hover:bg-volt-400 text-navy-950 font-display font-bold text-xs flex items-center gap-1.5 shadow shrink-0 transition">
+                  <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  <span>แก้ไขตำแหน่ง/หมุน</span>
+                </button>
+              </div>
+
+              <div id="poleRotationBox" class="hidden pt-2 border-t border-slate-100 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-display font-bold text-slate-700 flex items-center gap-1.5">
+                    <i data-lucide="rotate-cw" class="w-3.5 h-3.5 text-volt-600"></i>
+                    <span>หมุนทิศทางเสา / แนวคอนสาย</span>
+                  </label>
+                  <span id="poleRotationValueBadge" class="font-mono font-bold text-xs bg-navy-900 text-volt-400 px-2 py-0.5 rounded-lg">0°</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="rotateSelectedPole(-15)"
+                    class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy-900 font-display font-bold text-xs border border-slate-200 flex items-center gap-1"
+                    title="หมุนทวนเข็มนาฬิกา 15°">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    <span>-15°</span>
+                  </button>
+                  <input id="inputPoleRotation" type="range" min="0" max="359" value="0"
+                    oninput="setSelectedPoleRotation(this.value)"
+                    class="flex-1 accent-volt-500 cursor-pointer" />
+                  <button type="button" onclick="rotateSelectedPole(15)"
+                    class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy-900 font-display font-bold text-xs border border-slate-200 flex items-center gap-1"
+                    title="หมุนตามเข็มนาฬิกา 15°">
+                    <span>+15°</span>
+                    <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <span class="text-[11px] text-amber-700 font-medium flex items-center gap-1">
+                    <i data-lucide="move" class="w-3.5 h-3.5"></i>
+                    ลากหมุดเสาบนแผนที่เพื่อย้ายจุดได้
+                  </span>
+                  <button type="button" onclick="saveSelectedPolePosition()"
+                    class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs flex items-center gap-1.5 shadow">
+                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                    <span>บันทึกตำแหน่งเสา</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pole Specs Card -->
+            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-xs font-display font-semibold text-slate-700 mb-1">รหัสเสา (Pole ID)</label>
+                  <select id="inputPoleCode" onchange="updateSelectedPoleField('code', this.value)"
+                    class="w-full px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl font-display font-bold text-navy-900 text-xs sm:text-sm focus:outline-none focus:border-volt-500 focus:bg-white">
+                    <optgroup label="หมวด R2">
+                      <option value="R2 DEGREE">R2 DEGREE</option>
+                      <option value="R2 DE+H">R2 DE+H</option>
+                      <option value="R2 DE">R2 DE</option>
+                      <option value="R2 DDE">R2 DDE</option>
+                    </optgroup>
+                    <optgroup label="หมวด R3">
+                      <option value="R3 DEGREE">R3 DEGREE</option>
+                      <option value="R3 DE+H">R3 DE+H</option>
+                      <option value="R3 DE">R3 DE</option>
+                      <option value="R3 DDE">R3 DDE</option>
+                    </optgroup>
+                    <optgroup label="หมวด R4">
+                      <option value="R4 DEGREE">R4 DEGREE</option>
+                      <option value="R4 DE+H">R4 DE+H</option>
+                      <option value="R4 DE">R4 DE</option>
+                      <option value="R4 DDE">R4 DDE</option>
+                    </optgroup>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-display font-semibold text-slate-700 mb-1">สถานะเสา</label>
+                  <select id="inputPoleStatus" onchange="updateSelectedPoleField('status', this.value)"
+                    class="w-full px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 text-sm focus:outline-none focus:border-volt-500">
+                    <option value="new">ปักใหม่ (สีฟ้าเข้ม)</option>
+                    <option value="existing">เสาเดิม (สีแดง)</option>
+                    <option value="tie_in">เสาเชื่อมระบบ (ครึ่งแดงครึ่งฟ้า)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-display font-semibold text-slate-700 mb-1">ขนาด / ประเภทเสาไฟฟ้า</label>
+                <select id="inputPoleType" onchange="updateSelectedPoleField('type', this.value)"
+                  class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-navy-900 text-sm focus:outline-none focus:border-volt-500">
+                  <option value="8">8</option>
+                  <option value="8 (Pole Guy)">8 (Pole Guy)</option>
+                  <option value="9">9</option>
+                  <option value="9 (Pole Guy)">9 (Pole Guy)</option>
+                  <option value="12" selected>12</option>
+                  <option value="12.20 (14)">12.20 (14)</option>
+                  <option value="14">14</option>
+                  <option value="14.3 (16)">14.3 (16)</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-display font-semibold text-slate-700 mb-1.5">อุปกรณ์ประกอบเพิ่มเติม (เลือกได้มากกว่า 1 รายการ)</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5" id="accessoriesCheckboxGroup">
+                  <label class="cursor-pointer flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 border border-slate-200 transition">
+                    <input type="checkbox" name="poleAccessory" value="STUB" onchange="updatePoleAccessories()" class="rounded text-volt-600 focus:ring-0">
+                    <span class="truncate">STUB</span>
+                  </label>
+                  <label class="cursor-pointer flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 border border-slate-200 transition">
+                    <input type="checkbox" name="poleAccessory" value="FOUNDATION(เทโคน)" onchange="updatePoleAccessories()" class="rounded text-volt-600 focus:ring-0">
+                    <span class="truncate">FOUNDATION(เทโคน)</span>
+                  </label>
+                  <label class="cursor-pointer flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 border border-slate-200 transition">
+                    <input type="checkbox" name="poleAccessory" value="สมอบก (Guy)" onchange="updatePoleAccessories()" class="rounded text-volt-600 focus:ring-0">
+                    <span class="truncate">สมอบก (Guy)</span>
+                  </label>
+                  <label class="cursor-pointer flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 border border-slate-200 transition">
+                    <input type="checkbox" name="poleAccessory" value="Lightning Arrester" onchange="updatePoleAccessories()" class="rounded text-volt-600 focus:ring-0">
+                    <svg viewBox="0 0 24 34" width="13" height="18" class="shrink-0" aria-hidden="true">
+                      <rect x="11" y="0" width="2" height="3" fill="#000000"/>
+                      <rect x="4" y="3" width="16" height="14" fill="#000000"/>
+                      <rect x="7" y="6" width="10" height="8" fill="#0070ff"/>
+                      <polygon points="9.5,6 14.5,6 12,13.5" fill="#000000"/>
+                      <rect x="11" y="17" width="2" height="7" fill="#0070ff"/>
+                      <rect x="6" y="24" width="12" height="2.2" fill="#0070ff"/>
+                      <rect x="8.5" y="27.5" width="7" height="2.2" fill="#0070ff"/>
+                      <rect x="10.5" y="31" width="3" height="2.2" fill="#0070ff"/>
+                    </svg>
+                    <span class="truncate">Lightning Arrester</span>
+                  </label>
+                  <label class="cursor-pointer flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 border border-slate-200 transition">
+                    <input type="checkbox" name="poleAccessory" value="โคมไฟ" onchange="updatePoleAccessories()" class="rounded text-volt-600 focus:ring-0">
+                    <svg viewBox="0 0 28 28" width="16" height="16" class="shrink-0" aria-hidden="true">
+                      <line x1="7.5" y1="7.5" x2="2" y2="2" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/>
+                      <line x1="20.5" y1="7.5" x2="26" y2="2" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/>
+                      <line x1="7.5" y1="20.5" x2="2" y2="26" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/>
+                      <line x1="20.5" y1="20.5" x2="26" y2="26" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/>
+                      <rect x="7.5" y="7.5" width="13" height="13" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>
+                    </svg>
+                    <span class="truncate">โคมไฟ</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-display font-semibold text-slate-700 mb-1">หมายเหตุหน้างาน / อุปสรรค</label>
+                <textarea id="inputPoleNotes" rows="2" oninput="updateSelectedPoleField('notes', this.value)"
+                  placeholder="เช่น หลบแนวท่อประปา, หน้าทางเข้าบ้าน, ดินอ่อนต้องใส่ฐานแผ่..."
+                  class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm text-slate-800 focus:outline-none focus:border-volt-500 focus:bg-white"></textarea>
+              </div>
+            </div>
+
+            <!-- GPS Coordinates Box -->
+            <div class="bg-navy-900 text-white p-3.5 rounded-2xl shadow-sm space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-display font-semibold text-volt-400 flex items-center gap-1.5">
+                  <i data-lucide="satellite" class="w-3.5 h-3.5"></i>
+                  พิกัดภูมิศาสตร์ (WGS84)
+                </span>
+                <span id="poleAccuracyInfo" class="text-[11px] bg-white/10 px-2 py-0.5 rounded-full text-slate-300">ปักบนแผนที่</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs font-mono bg-navy-950/60 p-2.5 rounded-xl border border-white/10">
+                <div>
+                  <span class="text-slate-400 block text-[10px]">LATITUDE</span>
+                  <span id="displayLat" class="font-bold text-white">0.000000</span>
+                </div>
+                <div>
+                  <span class="text-slate-400 block text-[10px]">LONGITUDE</span>
+                  <span id="displayLng" class="font-bold text-white">0.000000</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 pt-1">
+                <button onclick="movePoleToCurrentGps()" class="flex-1 bg-white/15 hover:bg-white/25 text-white font-display font-semibold text-xs py-2 px-2.5 rounded-xl flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="locate-fixed" class="w-3.5 h-3.5 text-volt-400"></i>
+                  อัปเดตพิกัดเป็น GPS ปัจจุบัน
+                </button>
+                <button onclick="copyPoleCoords()" class="bg-white/15 hover:bg-white/25 text-white p-2 rounded-xl transition" title="คัดลอกพิกัด">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <div class="flex items-center gap-2 pt-2 border-t border-white/10">
+                <button onclick="startBranchFromSelectedPole()" 
+                  class="flex-1 py-2 px-2.5 rounded-xl bg-blue-600/30 hover:bg-blue-600/50 text-blue-200 border border-blue-400/30 font-display font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                  title="แยกแนวสาย (Tap-off) ออกจากเสาต้นนี้">
+                  <i data-lucide="git-branch" class="w-3.5 h-3.5"></i>
+                  <span>แยกสาย (Tap-off)</span>
+                </button>
+                <button onclick="deleteSelectedPole()" 
+                  class="px-3 py-2 rounded-xl bg-red-600/30 hover:bg-red-600/50 text-red-200 border border-red-400/30 font-display font-semibold text-xs flex items-center justify-center gap-1 transition"
+                  title="ลบเสาต้นนี้">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <span>ลบเสา</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: SPAN & DISTANCE MANAGEMENT -->
+        <div id="tabContent-span" class="hidden space-y-3">
+          <div class="bg-white p-4 rounded-2xl border-2 border-navy-900 shadow-sm space-y-2">
+            <div class="flex items-center justify-between">
+              <label for="projectWireSizeSelect" class="font-display font-bold text-sm text-navy-900 flex items-center gap-1.5">
+                <i data-lucide="cable" class="w-4 h-4 text-volt-600"></i>
+                <span>ขนาดสายไฟฟ้า (ใช้ทั้งแฟ้มงาน)</span>
+              </label>
+              <span id="projectWireSizeBadge" class="text-[11px] font-display font-bold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 hidden"></span>
+            </div>
+            <select id="projectWireSizeSelect" onchange="updateProjectWireSize(this.value)"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-display font-bold text-sm text-navy-900 focus:outline-none focus:border-volt-500 focus:bg-white">
+              <option value="">-- เลือกขนาดสายที่ใช้ทั้งแฟ้มงาน --</option>
+              <option value="25 sq.mm">25 sq.mm</option>
+              <option value="50 sq.mm">50 sq.mm</option>
+              <option value="95 sq.mm">95 sq.mm</option>
+            </select>
+            <p class="text-[11px] text-slate-500">เลือกเพียงครั้งเดียว ระบบจะกำหนดขนาดสายนี้ให้กับทุกช่วงสายในแฟ้มงานอัตโนมัติ</p>
+          </div>
+
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-900 flex items-start gap-2.5">
+            <i data-lucide="info" class="w-4 h-4 text-volt-600 shrink-0 mt-0.5"></i>
+            <div>
+              <strong>การจัดการระยะทางช่วงสาย (Span):</strong> ระบบคำนวณระยะตามพิกัด GPS อัตโนมัติ คุณสามารถกดปุ่ม <strong>"แก้ไขระยะ"</strong> เพื่อกรอกค่าที่วัดจริงด้วยตลับเมตร/เลเซอร์ และเลือกขยับเสาต้นถัดไปให้ตรงระยะจริงได้ทันที
+            </div>
+          </div>
+
+          <div id="spanListContainer" class="space-y-2.5"></div>
+        </div>
+
+        <!-- TAB 3: POLE LIST & PROJECT ACTIONS -->
+        <div id="tabContent-list" class="hidden space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-display font-bold text-slate-600">รายการเสาทั้งหมดในโครงการ</span>
+            <button onclick="confirmClearProject()" class="text-xs font-display font-semibold text-red-600 hover:bg-red-50 px-2.5 py-1.5 rounded-xl border border-red-200 flex items-center gap-1">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              ล้างข้อมูลทั้งหมด
+            </button>
+          </div>
+
+          <div id="poleListContainer" class="space-y-2"></div>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- MODAL 1: EDIT SPAN DISTANCE -->
+  <div id="editSpanModal" class="hidden fixed inset-0 z-50 bg-navy-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="ruler" class="w-5 h-5 text-volt-400"></i>
+          <h3 class="font-display font-bold text-base">กำหนดระยะช่วงสาย (Span)</h3>
+        </div>
+        <button onclick="closeModal('editSpanModal')" class="text-slate-300 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="bg-slate-100 rounded-2xl p-3 flex items-center justify-between text-sm font-display font-bold text-navy-900">
+          <span id="spanModalFromPole" class="bg-white px-3 py-1 rounded-xl shadow-sm">P-01</span>
+          <div class="flex-1 border-t-2 border-dashed border-slate-400 mx-3 relative flex justify-center">
+            <span id="spanModalGpsDistBadge" class="bg-slate-200 text-slate-700 text-[11px] px-2 py-0.5 rounded-full -mt-3">GPS: 0.0 ม.</span>
+          </div>
+          <span id="spanModalToPole" class="bg-white px-3 py-1 rounded-xl shadow-sm">P-02</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-display font-bold text-slate-700 mb-1.5">ระยะทางวัดจริงหน้างาน (เมตร)</label>
+          <div class="relative">
+            <input id="inputManualSpanDist" type="number" step="0.1" min="0.5" max="2000"
+              class="w-full px-4 py-3 bg-slate-50 border-2 border-navy-900 rounded-2xl font-display font-bold text-xl text-navy-900 focus:outline-none focus:border-volt-500 focus:bg-white pr-14" />
+            <span class="absolute right-4 top-1/2 -translate-y-1/2 font-display font-bold text-slate-400">เมตร</span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-2 flex-wrap">
+            <span class="text-[11px] text-slate-500 font-semibold">ระยะมาตรฐาน:</span>
+            <button type="button" onclick="setSpanPreset(25)" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 text-slate-800 rounded-lg text-xs font-display font-bold border border-slate-200">25 ม.</button>
+            <button type="button" onclick="setSpanPreset(30)" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 text-slate-800 rounded-lg text-xs font-display font-bold border border-slate-200">30 ม.</button>
+            <button type="button" onclick="setSpanPreset(35)" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 text-slate-800 rounded-lg text-xs font-display font-bold border border-slate-200">35 ม.</button>
+            <button type="button" onclick="setSpanPreset(40)" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 text-slate-800 rounded-lg text-xs font-display font-bold border border-slate-200">40 ม.</button>
+            <button type="button" onclick="setSpanPreset(50)" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 text-slate-800 rounded-lg text-xs font-display font-bold border border-slate-200">50 ม.</button>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <label class="flex items-start gap-2.5 p-3 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100">
+            <input type="radio" name="spanApplyMode" value="record_only" checked class="mt-1 text-volt-600">
+            <div class="text-xs">
+              <strong class="text-navy-900 block font-display">บันทึกเฉพาะตัวเลขระยะวัดจริง (ไม่ย้ายหมุดบนแผนที่)</strong>
+              <span class="text-slate-500">ใช้เมื่อตำแหน่งหมุด GPS ตรงกับจุดจริงแล้ว แต่ต้องการบันทึกค่าที่วัดด้วยตลับเมตร/เลเซอร์</span>
+            </div>
+          </label>
+
+          <label class="flex items-start gap-2.5 p-3 rounded-2xl border border-amber-200 bg-amber-50/60 cursor-pointer hover:bg-amber-50">
+            <input type="radio" name="spanApplyMode" value="move_pole" class="mt-1 text-volt-600">
+            <div class="text-xs">
+              <strong class="text-navy-900 block font-display">ขยับตำแหน่งหมุดเสาถัดไปตามทิศทางเดิมให้ได้ระยะนี้</strong>
+              <span class="text-slate-600">ระบบจะคำนวณพิกัดใหม่ของเสาปลายทางตามมุมทิศ (Bearing) เดิมให้เป๊ะตามระยะที่กรอก</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-2 pt-2">
+          <button onclick="resetSpanToGps()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs">
+            ใช้ค่า GPS เดิม
+          </button>
+          <button onclick="saveSpanDistance()" class="flex-1 py-2.5 px-4 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-display font-bold text-sm shadow-lg">
+            บันทึกระยะช่วงสาย
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: AUTO-PLACE POLE BY DISTANCE & BEARING -->
+  <div id="autoPlaceModal" class="hidden fixed inset-0 z-50 bg-navy-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="compass" class="w-5 h-5 text-volt-400"></i>
+          <h3 class="font-display font-bold text-base">วางเสาต้นถัดไปตามระยะทาง</h3>
+        </div>
+        <button onclick="closeModal('autoPlaceModal')" class="text-slate-300 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs text-blue-900 flex items-center justify-between">
+          <span>จุดตั้งต้น (อ้างอิงจากเสาที่เลือก):</span>
+          <strong id="autoPlaceBasePole" class="font-display text-sm bg-white px-2.5 py-0.5 rounded-lg border border-blue-200">P-01</strong>
+        </div>
+
+        <div>
+          <label class="block text-xs font-display font-bold text-slate-700 mb-1.5">ระยะห่างช่วงสาย (เมตร)</label>
+          <input id="inputAutoDistance" type="number" value="35" step="0.5" min="1" max="1000"
+            class="w-full px-4 py-3 bg-slate-50 border-2 border-navy-900 rounded-2xl font-display font-bold text-xl text-navy-900 focus:outline-none focus:border-volt-500" />
+          <div class="flex items-center gap-1.5 mt-2 flex-wrap">
+            <button type="button" onclick="document.getElementById('inputAutoDistance').value=25" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 rounded-lg text-xs font-display font-bold border border-slate-200">25 ม.</button>
+            <button type="button" onclick="document.getElementById('inputAutoDistance').value=30" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 rounded-lg text-xs font-display font-bold border border-slate-200">30 ม.</button>
+            <button type="button" onclick="document.getElementById('inputAutoDistance').value=35" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 rounded-lg text-xs font-display font-bold border border-slate-200">35 ม.</button>
+            <button type="button" onclick="document.getElementById('inputAutoDistance').value=40" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 rounded-lg text-xs font-display font-bold border border-slate-200">40 ม.</button>
+            <button type="button" onclick="document.getElementById('inputAutoDistance').value=50" class="px-2.5 py-1 bg-slate-100 hover:bg-amber-100 rounded-lg text-xs font-display font-bold border border-slate-200">50 ม.</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-display font-bold text-slate-700">มุมทิศทาง (Azimuth 0° - 360°)</label>
+            <button type="button" onclick="startPickBearingOnMap()" class="text-xs font-display font-bold text-volt-600 hover:underline flex items-center gap-1">
+              <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5"></i>
+              จิ้มทิศทางบนแผนที่
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="inputAutoBearing" type="number" value="0" step="1" min="0" max="360"
+              class="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-display font-bold text-base text-navy-900" />
+            <button type="button" onclick="setBearingFromPreviousSpan()" class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-display font-semibold text-slate-700 border border-slate-200 whitespace-nowrap">
+              แนวตรงต่อจากเดิม
+            </button>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 mt-2">
+            <button type="button" onclick="document.getElementById('inputAutoBearing').value=0" class="py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold">เหนือ (0°)</button>
+            <button type="button" onclick="document.getElementById('inputAutoBearing').value=90" class="py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold">ออก (90°)</button>
+            <button type="button" onclick="document.getElementById('inputAutoBearing').value=180" class="py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold">ใต้ (180°)</button>
+            <button type="button" onclick="document.getElementById('inputAutoBearing').value=270" class="py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold">ตก (270°)</button>
+          </div>
+        </div>
+
+        <button onclick="executeAutoPlacePole()" class="w-full py-3 px-4 rounded-2xl bg-volt-500 hover:bg-volt-400 text-navy-950 font-display font-bold text-sm shadow-lg border-2 border-navy-900 flex items-center justify-center gap-2">
+          <i data-lucide="map-pin-plus" class="w-5 h-5"></i>
+          สร้างหมุดเสาต้นถัดไปทันที
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: PROJECT SUMMARY & EXPORT -->
+  <div id="summaryModal" class="hidden fixed inset-0 z-50 bg-navy-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="bg-volt-500 text-navy-950 p-1.5 rounded-xl">
+            <i data-lucide="clipboard-list" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-display font-bold text-base sm:text-lg leading-tight">สรุปแผนงานปักเสาไฟฟ้า</h3>
+            <p id="summaryProjectSubtitle" class="text-xs text-slate-300">โครงการปักเสาขยายเขตไฟฟ้า</p>
+          </div>
+        </div>
+        <button onclick="closeModal('summaryModal')" class="text-slate-300 hover:text-white p-1.5 rounded-xl hover:bg-white/10">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-slate-50">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="sumMetaWorkOrder" class="bg-navy-900 text-volt-400 font-display font-bold px-2.5 py-0.5 rounded-lg hidden"></span>
+              <span id="sumMetaWireSize" class="bg-amber-100 text-amber-900 border border-amber-300 font-display font-bold px-2.5 py-0.5 rounded-lg hidden"></span>
+              <span id="sumMetaDate" class="text-slate-500 font-semibold"></span>
+            </div>
+            <div class="text-slate-700 font-medium flex flex-wrap gap-x-4 gap-y-1">
+              <span id="sumMetaLocation">สถานที่: -</span>
+              <span id="sumMetaSurveyor">ผู้สำรวจ: -</span>
+            </div>
+          </div>
+          <button onclick="closeModal('summaryModal'); openProjectManagerModal(false, true);" 
+            class="self-start sm:self-center shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy-900 font-display font-semibold text-xs flex items-center gap-1.5 border border-slate-200">
+            <i data-lucide="edit-3" class="w-3.5 h-3.5 text-volt-600"></i>
+            <span>แก้ไขข้อมูลงาน</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500 font-semibold">จำนวนเสาทั้งหมด</div>
+            <div id="sumTotalPoles" class="font-display font-bold text-2xl text-navy-900 mt-0.5">0 ต้น</div>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500 font-semibold">จำนวนช่วงสาย</div>
+            <div id="sumTotalSpans" class="font-display font-bold text-2xl text-navy-900 mt-0.5">0 ช่วง</div>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="text-xs text-slate-500 font-semibold">ระยะรวมตาม GPS</div>
+            <div id="sumGpsDistance" class="font-display font-bold text-xl text-blue-700 mt-0.5">0.0 ม.</div>
+          </div>
+          <div class="bg-white p-3.5 rounded-2xl border border-amber-300 bg-amber-50/40 shadow-sm">
+            <div class="text-xs text-amber-800 font-semibold">ระยะรวมสุทธิ (ใช้งาน)</div>
+            <div id="sumEffectiveDistance" class="font-display font-bold text-xl text-volt-600 mt-0.5">0.0 ม.</div>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <h4 class="font-display font-bold text-sm text-navy-900 mb-2.5 flex items-center gap-1.5">
+            <i data-lucide="pie-chart" class="w-4 h-4 text-volt-600"></i>
+            สรุปจำนวนเสาแยกตามขนาดและอุปกรณ์
+          </h4>
+          <div id="poleTypeBreakdown" class="flex flex-wrap gap-2 text-xs"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-200 bg-slate-100/70 flex items-center justify-between">
+            <h4 class="font-display font-bold text-sm text-navy-900">ตารางพิกัดและระยะปักเสา (Pole Staking Schedule)</h4>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 font-display border-b border-slate-200">
+                  <th class="py-2.5 px-3">รหัสเสา</th>
+                  <th class="py-2.5 px-3">ขนาด/ประเภท</th>
+                  <th class="py-2.5 px-3">อุปกรณ์ประกอบเพิ่มเติม</th>
+                  <th class="py-2.5 px-3">จากเสา</th>
+                  <th class="py-2.5 px-3">ขนาดสาย</th>
+                  <th class="py-2.5 px-3">ระยะช่วง (ม.)</th>
+                  <th class="py-2.5 px-3">พิกัด (Lat, Lng)</th>
+                  <th class="py-2.5 px-3">หมายเหตุ</th>
+                </tr>
+              </thead>
+              <tbody id="scheduleTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2">
+          <label class="cursor-pointer px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs flex items-center gap-1.5 border border-slate-200">
+            <i data-lucide="upload" class="w-4 h-4"></i>
+            <span>นำเข้า JSON</span>
+            <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+          </label>
+          <button onclick="exportJSON()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs flex items-center gap-1.5 border border-slate-200">
+            <i data-lucide="save" class="w-4 h-4"></i>
+            <span>บันทึก JSON</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="exportKML()" class="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-display font-bold text-xs flex items-center gap-1.5 shadow">
+            <i data-lucide="globe" class="w-4 h-4"></i>
+            <span>ส่งออก KML (Google Earth)</span>
+          </button>
+          <button onclick="exportCSV()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs flex items-center gap-1.5 shadow">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+            <span>ส่งออก Excel (CSV)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STARTUP HOME SCREEN: PROJECT FOLDERS & NEW JOB CREATION -->
+  <div id="projectManagerModal" class="hidden fixed inset-0 z-50 bg-slate-100 flex flex-col overflow-hidden">
+    <div class="bg-navy-900 text-white px-4 sm:px-6 py-4 shadow-lg shrink-0">
+      <div class="max-w-3xl mx-auto flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="bg-volt-500 text-navy-950 p-2.5 rounded-2xl shadow-md">
+            <i data-lucide="zap" class="w-6 h-6 stroke-[2.5]"></i>
+          </div>
+          <div>
+            <h1 class="font-display font-bold text-base sm:text-xl leading-tight">ระบบวางแผนปักเสาไฟฟ้าหน้างาน</h1>
+            <p class="text-xs text-slate-300 flex items-center gap-1.5">
+              <span>ผู้ใช้งาน: <strong id="loggedInUserBadge" class="text-volt-400">ผู้ปฏิบัติงาน</strong></span>
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnCloseProjectModal" onclick="closeProjectManagerModal()" 
+            class="hidden bg-white/10 hover:bg-white/20 text-white font-display font-semibold text-xs px-3 py-2 rounded-xl items-center gap-1.5 transition" 
+            title="กลับสู่หน้างานที่เปิดอยู่">
+            <i data-lucide="map" class="w-4 h-4 text-volt-400"></i>
+            <span class="hidden sm:inline">กลับเข้างานเดิม</span>
+          </button>
+          <button onclick="logoutUser()" 
+            class="bg-red-500/20 hover:bg-red-500/35 text-red-200 border border-red-400/30 font-display font-semibold text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition"
+            title="เปลี่ยนผู้ใช้งานกลับไปหน้าเลือกรายชื่อ">
+            <i data-lucide="users" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">เปลี่ยนผู้ใช้งาน</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div class="max-w-3xl mx-auto space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-navy-900 to-navy-800 text-white p-4 sm:p-5 rounded-3xl shadow-md">
+          <div>
+            <h2 class="font-display font-bold text-base sm:text-lg text-volt-400">สร้างแฟ้มงานปักเสาใหม่</h2>
+            <p class="text-xs text-slate-300 mt-0.5">ตั้งชื่องานและรายละเอียดโครงการเพื่อเริ่มปักหมุดเสาบนแผนที่</p>
+          </div>
+          <button onclick="toggleNewJobForm(true)" 
+            class="bg-volt-500 hover:bg-volt-400 active:scale-95 text-navy-950 font-display font-bold text-sm px-5 py-3 rounded-2xl shadow-lg flex items-center justify-center gap-2 shrink-0 transition">
+            <i data-lucide="folder-plus" class="w-5 h-5 stroke-[2.5]"></i>
+            <span>+ เพิ่มงานใหม่</span>
+          </button>
+        </div>
+
+        <div id="jobFormCard" class="hidden bg-white p-4 sm:p-6 rounded-3xl border-2 border-volt-500 shadow-xl space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h4 id="jobFormTitle" class="font-display font-bold text-navy-900 text-base flex items-center gap-2">
+              <i data-lucide="file-plus-2" class="w-5 h-5 text-volt-600"></i>
+              <span>สร้างแฟ้มงานใหม่</span>
+            </h4>
+            <button onclick="toggleNewJobForm(false)" class="text-xs text-slate-500 hover:text-slate-800 font-display font-semibold px-2.5 py-1 rounded-lg hover:bg-slate-100">
+              ยกเลิก
+            </button>
+          </div>
+
+          <input type="hidden" id="editingJobId" value="" />
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-display font-bold text-slate-700 mb-1">
+                ชื่องาน / ชื่อโครงการ <span class="text-red-500">*</span>
+              </label>
+              <input id="jobInputName" type="text" placeholder="เช่น งานขยายเขตระบบจำหน่าย บ้านควนลัง ซอย 5"
+                class="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-display font-bold text-sm text-navy-900 focus:outline-none focus:border-volt-500 focus:bg-white" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-display font-semibold text-slate-700 mb-1">วันที่สำรวจ</label>
+              <input id="jobInputDate" type="date"
+                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:border-volt-500 focus:bg-white" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button type="button" onclick="toggleNewJobForm(false)" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs">
+              ปิดฟอร์ม
+            </button>
+            <button type="button" onclick="saveJobForm()" class="px-5 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-display font-bold text-sm shadow-lg flex items-center gap-1.5">
+              <i data-lucide="check" class="w-4 h-4 text-volt-400"></i>
+              <span id="jobFormSubmitText">สร้างแฟ้มงานและเข้าสู่หน้างาน</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div class="flex items-center justify-between px-1">
+            <h3 class="font-display font-bold text-sm sm:text-base text-navy-900 flex items-center gap-2">
+              <i data-lucide="folders" class="w-5 h-5 text-volt-600"></i>
+              <span>แฟ้มงานทั้งหมด (<span id="savedJobsCount">0</span> แฟ้ม)</span>
+            </h3>
+            <label class="cursor-pointer text-xs font-display font-semibold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>นำเข้าไฟล์ JSON</span>
+              <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+            </label>
+          </div>
+
+          <div id="savedJobsListContainer" class="grid grid-cols-1 gap-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- USER PROFILE SELECTOR SCREEN (FIRST SCREEN BEFORE PROJECT FOLDERS) -->
+  <div id="loginScreen" class="fixed inset-0 z-[55] bg-gradient-to-br from-navy-950 via-navy-900 to-slate-900 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="bg-navy-900 text-white px-6 py-6 text-center relative overflow-hidden">
+        <div class="w-16 h-16 bg-volt-500 text-navy-950 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg border-2 border-volt-300">
+          <i data-lucide="zap" class="w-8 h-8 stroke-[2.5]"></i>
+        </div>
+        <h1 class="font-display font-bold text-lg sm:text-xl text-white leading-snug">ระบบวางแผนปักเสาไฟฟ้าหน้างาน</h1>
+        <p class="text-xs text-slate-300 mt-1">เลือกรายชื่อผู้ปฏิบัติงานเพื่อเข้าสู่แฟ้มงานส่วนตัว</p>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-display font-bold text-slate-700 flex items-center gap-1.5">
+            <i data-lucide="users" class="w-4 h-4 text-volt-600"></i>
+            <span>เลือกรายชื่อเจ้าของงาน (<span id="userProfilesCount">0</span> คน)</span>
+          </span>
+          <button type="button" onclick="toggleAddUserForm(true)"
+            class="px-3 py-1.5 rounded-xl bg-volt-500 hover:bg-volt-400 active:scale-95 text-navy-950 font-display font-bold text-xs flex items-center gap-1 shadow-sm transition">
+            <i data-lucide="user-plus" class="w-3.5 h-3.5 stroke-[2.5]"></i>
+            <span>+ เพิ่มรายชื่อ</span>
+          </button>
+        </div>
+
+        <!-- Inline Add New User Profile Form -->
+        <form id="addUserFormBox" onsubmit="handleAddNewUserProfile(event)" class="hidden bg-amber-50 border-2 border-volt-500 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="newUserNameInput" class="text-xs font-display font-bold text-navy-900">เพิ่มชื่อผู้ปฏิบัติงานใหม่</label>
+            <button type="button" onclick="toggleAddUserForm(false)" class="text-xs text-slate-500 hover:text-slate-800 font-semibold">ยกเลิก</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="newUserNameInput" type="text" required placeholder="เช่น สมชาย, วิชัย..."
+              class="flex-1 px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl font-display font-bold text-sm text-navy-900 focus:outline-none focus:border-volt-500" />
+            <button type="submit"
+              class="px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-display font-bold text-xs shadow shrink-0">
+              บันทึก
+            </button>
+          </div>
+        </form>
+
+        <!-- List of User Profiles -->
+        <div id="userProfilesListContainer" class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5"></div>
+
+        <p class="text-[11px] text-slate-500 text-center pt-1">
+          * แฟ้มงานของแต่ละรายชื่อจะถูกแยกเก็บเป็นสัดส่วน ไม่ปะปนกัน
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Non-blocking Toast Notification -->
+  <div id="toastContainer" class="fixed top-20 left-1/2 -translate-x-1/2 z-[60] pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- Custom Confirmation Dialog -->
+  <div id="confirmDialog" class="hidden fixed inset-0 z-[70] bg-navy-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h4 id="confirmTitle" class="font-display font-bold text-base text-navy-900">ยืนยันการดำเนินการ</h4>
+          <p id="confirmMessage" class="text-xs text-slate-600 mt-0.5">คุณแน่ใจหรือไม่?</p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeConfirmDialog()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs">ยกเลิก</button>
+        <button id="confirmOkBtn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-display font-bold text-xs shadow">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. STATE MANAGEMENT & MULTI-PROJECT LOCAL STORAGE PERSISTENCE
+    // =========================================================================
+    const STORAGE_KEY = 'pole_staking_project_v1';
+    const PROJECTS_STORAGE_KEY = 'pole_staking_projects_v2';
+    const USERS_STORAGE_KEY = 'pole_staking_users_v1';
+
+    let usersList = [];
+    let currentUser = null;
+
+    let projectsStore = {
+      activeProjectId: null,
+      projects: []
+    };
+
+    function getUserProjects() {
+      if (!currentUser) return [];
+      return projectsStore.projects.filter(p => p.ownerId === currentUser.id);
+    }
+
+    let appState = {
+      id: 'proj_default',
+      ownerId: 'user_poramet',
+      projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
+      workOrder: '',
+      location: '',
+      surveyor: '',
+      surveyDate: new Date().toISOString().split('T')[0],
+      wireSize: '',
+      updatedAt: Date.now(),
+      poles: [],
+      spans: []
+    };
+
+    let selectedPoleId = null;
+    let editablePoleId = null;
+    let activeTab = 'pole';
+    let isDrawerExpanded = true;
+    let tapPinMode = true;
+    let mapPickMode = null;
+    let branchFromPoleId = null;
+    let editingSpanId = null;
+    let hasEnteredWorkspace = false;
+
+    // Map & Layer References
+    let map = null;
+    let streetLayer = null;
+    let satelliteLayer = null;
+    let currentLayerType = 'satellite';
+    let poleMarkersLayer = null;
+    let spanLinesLayer = null;
+    let gpsMarker = null;
+    let gpsAccuracyCircle = null;
+    let gpsWatchId = null;
+    let lastKnownGps = null;
+
+    // =========================================================================
+    // 2. INITIALIZATION & LOGIN / PROJECT FLOW
+    // =========================================================================
+    window.onload = function () {
+      lucide.createIcons();
+      loadFromLocalStorage();
+      initMap();
+      renderAll();
+
+      document.getElementById('projectNameInput').addEventListener('input', (e) => {
+        appState.projectName = e.target.value || 'โครงการปักเสาไฟฟ้า';
+        saveToLocalStorage();
+      });
+
+      document.getElementById('projectNameInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.target.blur();
+          showToast(`บันทึกชื่องาน "${appState.projectName}" แล้ว`);
+        }
+      });
+
+      initLoginScreen();
+    };
+
+    function initLoginScreen() {
+      loadUsersList();
+      renderUserProfilesList();
+      document.getElementById('loginScreen').classList.remove('hidden');
+      document.getElementById('projectManagerModal').classList.add('hidden');
+      document.getElementById('workspaceContainer').classList.add('hidden');
+      lucide.createIcons();
+    }
+
+    function loadUsersList() {
+      try {
+        const raw = localStorage.getItem(USERS_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            usersList = parsed;
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load users list', e);
+      }
+      usersList = [
+        { id: 'user_poramet', name: 'ปรเมศวร์', createdAt: Date.now() }
+      ];
+      saveUsersList();
+    }
+
+    function saveUsersList() {
+      try {
+        localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(usersList));
+      } catch (e) {
+        console.error('Failed to save users list', e);
+      }
+    }
+
+    function renderUserProfilesList() {
+      const container = document.getElementById('userProfilesListContainer');
+      const countEl = document.getElementById('userProfilesCount');
+      if (countEl) countEl.textContent = usersList.length;
+      if (!container) return;
+
+      container.innerHTML = usersList.map(user => {
+        const userProjectsCount = projectsStore.projects.filter(p => p.ownerId === user.id).length;
+        return `
+          <div onclick="selectUserProfile('${user.id}')"
+            class="group cursor-pointer p-3.5 rounded-2xl border-2 border-slate-200 hover:border-volt-500 bg-slate-50 hover:bg-amber-50/60 transition flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-11 h-11 rounded-2xl bg-navy-900 group-hover:bg-volt-500 text-volt-400 group-hover:text-navy-950 font-display font-bold text-base flex items-center justify-center shrink-0 transition shadow-sm">
+                ${escapeHtml(user.name.charAt(0))}
+              </div>
+              <div class="min-w-0">
+                <div class="font-display font-bold text-sm sm:text-base text-navy-900 truncate">${escapeHtml(user.name)}</div>
+                <div class="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
+                  <i data-lucide="folder" class="w-3.5 h-3.5 text-volt-600"></i>
+                  <span>${userProjectsCount} แฟ้มงาน</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${usersList.length > 1 ? `
+                <button type="button" onclick="event.stopPropagation(); confirmDeleteUserProfile('${user.id}')"
+                  class="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition" title="ลบรายชื่อ">
+                  <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
+                </button>
+              ` : ''}
+              <span class="px-3 py-1.5 rounded-xl bg-navy-900 group-hover:bg-volt-500 text-white group-hover:text-navy-950 font-display font-bold text-xs flex items-center gap-1 transition">
+                <span>เข้าใช้งาน</span>
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5 pointer-events-none"></i>
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function toggleAddUserForm(show) {
+      const formBox = document.getElementById('addUserFormBox');
+      const input = document.getElementById('newUserNameInput');
+      if (show) {
+        formBox.classList.remove('hidden');
+        input.value = '';
+        setTimeout(() => input.focus(), 50);
+      } else {
+        formBox.classList.add('hidden');
+      }
+    }
+
+    function handleAddNewUserProfile(e) {
+      e.preventDefault();
+      const input = document.getElementById('newUserNameInput');
+      const name = (input.value || '').trim();
+      if (!name) {
+        showToast('กรุณากรอกชื่อผู้ปฏิบัติงาน', 'error');
+        return;
+      }
+
+      const duplicate = usersList.find(u => u.name.toLowerCase() === name.toLowerCase());
+      if (duplicate) {
+        showToast(`มีรายชื่อ "${name}" อยู่ในระบบแล้ว`, 'error');
+        return;
+      }
+
+      const newUser = {
+        id: 'user_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+        name: name,
+        createdAt: Date.now()
+      };
+      usersList.push(newUser);
+      saveUsersList();
+      toggleAddUserForm(false);
+      renderUserProfilesList();
+      showToast(`เพิ่มรายชื่อ "${name}" เรียบร้อยแล้ว`);
+    }
+
+    function confirmDeleteUserProfile(userId) {
+      const user = usersList.find(u => u.id === userId);
+      if (!user || usersList.length <= 1) return;
+
+      openConfirmDialog(
+        'ลบรายชื่อผู้ปฏิบัติงาน',
+        `ต้องการลบรายชื่อ "${user.name}" และแฟ้มงานทั้งหมดของรายชื่อนี้หรือไม่?`,
+        () => {
+          usersList = usersList.filter(u => u.id !== userId);
+          saveUsersList();
+          projectsStore.projects = projectsStore.projects.filter(p => p.ownerId !== userId);
+          saveToLocalStorage();
+          renderUserProfilesList();
+          showToast(`ลบรายชื่อ "${user.name}" เรียบร้อยแล้ว`);
+        }
+      );
+    }
+
+    function selectUserProfile(userId) {
+      const user = usersList.find(u => u.id === userId);
+      if (!user) return;
+
+      currentUser = user;
+      hasEnteredWorkspace = false;
+      selectedPoleId = null;
+      editablePoleId = null;
+
+      const userProjects = getUserProjects();
+      if (userProjects.length > 0) {
+        appState = JSON.parse(JSON.stringify(userProjects[0]));
+      } else {
+        appState = {
+          id: 'proj_' + Date.now(),
+          ownerId: currentUser.id,
+          projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
+          workOrder: '',
+          location: '',
+          surveyor: currentUser.name,
+          surveyDate: new Date().toISOString().split('T')[0],
+          wireSize: '',
+          updatedAt: Date.now(),
+          poles: [],
+          spans: []
+        };
+      }
+
+      const badge = document.getElementById('loggedInUserBadge');
+      if (badge) badge.textContent = currentUser.name;
+
+      document.getElementById('loginScreen').classList.add('hidden');
+      openProjectManagerModal(false, false);
+      showToast(`เข้าสู่แฟ้มงานของ ${currentUser.name}`);
+    }
+
+    function logoutUser() {
+      saveToLocalStorage();
+      currentUser = null;
+      hasEnteredWorkspace = false;
+      selectedPoleId = null;
+      editablePoleId = null;
+      document.getElementById('workspaceContainer').classList.add('hidden');
+      document.getElementById('projectManagerModal').classList.add('hidden');
+      renderUserProfilesList();
+      document.getElementById('loginScreen').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function enterWorkspace() {
+      hasEnteredWorkspace = true;
+      document.getElementById('projectManagerModal').classList.add('hidden');
+      document.getElementById('workspaceContainer').classList.remove('hidden');
+      if (map) {
+        setTimeout(() => {
+          map.invalidateSize();
+          if (appState.poles.length > 0) {
+            fitAllPoles();
+          }
+        }, 80);
+      }
+    }
+
+    function focusProjectNameInput() {
+      const input = document.getElementById('projectNameInput');
+      if (!input) return;
+      input.focus();
+      input.select();
+    }
+
+    function saveAndReturnToFolders() {
+      const titleInput = document.getElementById('projectNameInput');
+      if (titleInput && titleInput.value.trim()) {
+        appState.projectName = titleInput.value.trim();
+      }
+
+      if (editablePoleId) {
+        editablePoleId = null;
+      }
+
+      saveToLocalStorage();
+      openProjectManagerModal(false, false);
+      showToast(`บันทึกแฟ้มงาน "${appState.projectName}" เรียบร้อยแล้ว`);
+    }
+
+    function initMap() {
+      const defaultCoords = [7.0084, 100.4747]; // Hat Yai / Southern Thailand default
+
+      map = L.map('map', {
+        center: defaultCoords,
+        zoom: 17,
+        zoomControl: false
+      });
+
+      L.control.zoom({ position: 'topleft' }).addTo(map);
+
+      streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 21,
+        attribution: '© OpenStreetMap'
+      });
+
+      satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 21,
+        attribution: '© Esri Satellite'
+      });
+
+      satelliteLayer.addTo(map);
+
+      spanLinesLayer = L.layerGroup().addTo(map);
+      poleMarkersLayer = L.layerGroup().addTo(map);
+
+      map.on('click', handleMapClick);
+
+      if (appState.poles.length > 0) {
+        fitAllPoles();
+      } else {
+        locateOnceSilently();
+      }
+    }
+
+    // =========================================================================
+    // 3. GEOLOCATION & GPS TRACKING
+    // =========================================================================
+    function locateOnceSilently() {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
+          updateGpsVisuals(latitude, longitude, accuracy);
+          if (appState.poles.length === 0) {
+            map.setView([latitude, longitude], 18);
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    function toggleGpsTracking() {
+      if (!navigator.geolocation) {
+        showToast('เบราว์เซอร์นี้ไม่รองรับ GPS', 'error');
+        return;
+      }
+
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+        document.getElementById('gpsPulseDot').classList.add('hidden');
+        document.getElementById('btnGpsTrack').classList.remove('ring-2', 'ring-blue-500');
+        showToast('ปิดการติดตามตำแหน่ง GPS ต่อเนื่อง');
+        return;
+      }
+
+      showToast('กำลังค้นหาสัญญาณดาวเทียม GPS...');
+      document.getElementById('gpsPulseDot').classList.remove('hidden');
+      document.getElementById('btnGpsTrack').classList.add('ring-2', 'ring-blue-500');
+
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const isFirstFix = !lastKnownGps;
+          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
+          updateGpsVisuals(latitude, longitude, accuracy);
+          if (isFirstFix) {
+            map.flyTo([latitude, longitude], 19, { duration: 0.8 });
+          }
+        },
+        (err) => {
+          showToast('ไม่สามารถระบุตำแหน่ง GPS ได้: ' + err.message, 'error');
+        },
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+      );
+    }
+
+    function updateGpsVisuals(lat, lng, accuracy) {
+      const badge = document.getElementById('gpsAccuracyBadge');
+      badge.textContent = `±${Math.round(accuracy)}ม.`;
+      badge.classList.remove('hidden');
+
+      if (!gpsMarker) {
+        const icon = L.divIcon({
+          className: '',
+          html: '<div class="gps-dot"></div>',
+          iconSize: [18, 18],
+          iconAnchor: [9, 9]
+        });
+        gpsMarker = L.marker([lat, lng], { icon, interactive: false, zIndexOffset: 1000 }).addTo(map);
+        gpsAccuracyCircle = L.circle([lat, lng], {
+          radius: accuracy,
+          color: '#2563eb',
+          fillColor: '#3b82f6',
+          fillOpacity: 0.12,
+          weight: 1
+        }).addTo(map);
+      } else {
+        gpsMarker.setLatLng([lat, lng]);
+        gpsAccuracyCircle.setLatLng([lat, lng]);
+        gpsAccuracyCircle.setRadius(accuracy);
+      }
+    }
+
+    function pinAtCurrentGps() {
+      if (!navigator.geolocation) {
+        showToast('อุปกรณ์ไม่รองรับ GPS', 'error');
+        return;
+      }
+
+      if (lastKnownGps && lastKnownGps.accuracy <= 30) {
+        addPole(lastKnownGps.lat, lastKnownGps.lng, `GPS ±${Math.round(lastKnownGps.accuracy)}ม.`);
+        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 18));
+        return;
+      }
+
+      showToast('กำลังจับพิกัด GPS ปัจจุบัน...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
+          updateGpsVisuals(latitude, longitude, accuracy);
+          addPole(latitude, longitude, `GPS ±${Math.round(accuracy)}ม.`);
+          map.flyTo([latitude, longitude], 19);
+        },
+        () => {
+          showToast('ดึงพิกัด GPS ไม่สำเร็จ กรุณาเปิด Location หรือแตะปักบนแผนที่', 'error');
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    function movePoleToCurrentGps() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+
+      if (!navigator.geolocation) {
+        showToast('อุปกรณ์ไม่รองรับ GPS', 'error');
+        return;
+      }
+
+      showToast('กำลังอัปเดตพิกัดเสาเป็นตำแหน่ง GPS ปัจจุบัน...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
+          updateGpsVisuals(latitude, longitude, accuracy);
+          pole.lat = latitude;
+          pole.lng = longitude;
+          pole.accuracyNote = `GPS ±${Math.round(accuracy)}ม.`;
+          recalculateConnectedSpans(pole.id);
+          saveToLocalStorage();
+          renderAll();
+          map.flyTo([latitude, longitude], 19);
+          showToast(`อัปเดตพิกัด ${pole.code} เรียบร้อย`);
+        },
+        () => {
+          showToast('ไม่สามารถดึงพิกัด GPS ได้', 'error');
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    }
+
+    // =========================================================================
+    // 4. POLE & SPAN CORE LOGIC
+    // =========================================================================
+    function generateNextPoleCode() {
+      return 'R2 DEGREE';
+    }
+
+    function addPole(lat, lng, accuracyNote = 'ปักบนแผนที่', connectFromId = null) {
+      const id = 'pole_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+      const code = generateNextPoleCode();
+
+      let sourcePoleId = connectFromId;
+      if (!sourcePoleId && appState.poles.length > 0) {
+        sourcePoleId = selectedPoleId || appState.poles[appState.poles.length - 1].id;
+      }
+
+      const newPole = {
+        id,
+        code,
+        lat: Number(lat.toFixed(7)),
+        lng: Number(lng.toFixed(7)),
+        type: '12',
+        status: 'new',
+        rotation: 0,
+        accessories: [],
+        notes: '',
+        accuracyNote
+      };
+
+      appState.poles.push(newPole);
+
+      if (sourcePoleId) {
+        const fromPole = appState.poles.find(p => p.id === sourcePoleId);
+        if (fromPole) {
+          const gpsDist = calculateHaversineDistance(fromPole.lat, fromPole.lng, newPole.lat, newPole.lng);
+          appState.spans.push({
+            id: 'span_' + Date.now() + '_' + Math.random().toString(36).substring(2, 5),
+            fromPoleId: fromPole.id,
+            toPoleId: newPole.id,
+            gpsDistance: Number(gpsDist.toFixed(2)),
+            manualDistance: null
+          });
+        }
+      }
+
+      selectedPoleId = newPole.id;
+      editablePoleId = null;
+      saveToLocalStorage();
+      renderAll();
+      switchTab('pole');
+      expandDrawerOnMobile();
+      showToast(`ปักเสาต้นที่ ${appState.poles.length} (${code}) แล้ว`);
+      return newPole;
+    }
+
+    function handleMapClick(e) {
+      const { lat, lng } = e.latlng;
+
+      if (mapPickMode === 'bearing') {
+        const basePole = getSelectedPole() || appState.poles[appState.poles.length - 1];
+        if (basePole) {
+          const bearing = calculateBearing(basePole.lat, basePole.lng, lat, lng);
+          document.getElementById('inputAutoBearing').value = Math.round(bearing);
+          cancelMapPickMode();
+          document.getElementById('autoPlaceModal').classList.remove('hidden');
+          showToast(`กำหนดมุมทิศ ${Math.round(bearing)}° เรียบร้อย`);
+        }
+        return;
+      }
+
+      if (mapPickMode === 'branch') {
+        const fromId = branchFromPoleId;
+        cancelMapPickMode();
+        addPole(lat, lng, 'แยกสายบนแผนที่', fromId);
+        return;
+      }
+
+      if (tapPinMode) {
+        addPole(lat, lng, 'ปักบนแผนที่');
+      }
+    }
+
+    function pinAtMapCenter() {
+      const center = map.getCenter();
+      addPole(center.lat, center.lng, 'ปักกึ่งกลางแผนที่');
+    }
+
+    function startBranchFromSelectedPole() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const poleIndex = appState.poles.findIndex(p => p.id === pole.id) + 1;
+      branchFromPoleId = pole.id;
+      mapPickMode = 'branch';
+      document.getElementById('modeBannerText').textContent = `แตะจุดปักเสาแยกสาย (Tap-off) จากเสาต้นที่ ${poleIndex} (${pole.code})`;
+      document.getElementById('modeBanner').classList.remove('hidden');
+      collapseDrawerOnMobile();
+    }
+
+    function cancelMapPickMode() {
+      mapPickMode = null;
+      branchFromPoleId = null;
+      document.getElementById('modeBanner').classList.add('hidden');
+    }
+
+    function toggleTapPinMode() {
+      tapPinMode = !tapPinMode;
+      const btn = document.getElementById('btnTapPinMode');
+      if (tapPinMode) {
+        btn.classList.remove('bg-white', 'text-navy-900', 'border-slate-300');
+        btn.classList.add('bg-volt-500', 'text-navy-950', 'border-navy-900');
+        showToast('เปิดโหมดแตะแผนที่เพื่อปักเสา');
+      } else {
+        btn.classList.remove('bg-volt-500', 'text-navy-950', 'border-navy-900');
+        btn.classList.add('bg-white', 'text-navy-900', 'border-slate-300');
+        showToast('ปิดโหมดปักเสา (โหมดเลื่อนดูแผนที่อย่างเดียว)');
+      }
+    }
+
+    function selectPole(poleId) {
+      if (editablePoleId && editablePoleId !== poleId) {
+        editablePoleId = null;
+      }
+      selectedPoleId = poleId;
+      renderAll();
+      switchTab('pole');
+      expandDrawerOnMobile();
+    }
+
+    function toggleSelectedPoleEditMode() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+
+      if (editablePoleId === pole.id) {
+        editablePoleId = null;
+        showToast(`บันทึกและล็อกตำแหน่งเสา ${pole.code} เรียบร้อย`);
+      } else {
+        editablePoleId = pole.id;
+        showToast(`ปลดล็อก ${pole.code} แล้ว สามารถลากย้ายจุดหรือหมุนมุมเสาได้`);
+      }
+      renderAll();
+    }
+
+    function saveSelectedPolePosition() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      editablePoleId = null;
+      saveToLocalStorage();
+      renderAll();
+      showToast(`บันทึกตำแหน่งและทิศทางเสา ${pole.code} (${pole.rotation || 0}°) เรียบร้อย`);
+    }
+
+    function setSelectedPoleRotation(deg) {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const normalized = ((Math.round(Number(deg)) % 360) + 360) % 360;
+      pole.rotation = normalized;
+      document.getElementById('poleRotationValueBadge').textContent = `${normalized}°`;
+      document.getElementById('inputPoleRotation').value = normalized;
+      saveToLocalStorage();
+      renderMapElements();
+    }
+
+    function rotateSelectedPole(deltaDeg) {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const current = Number(pole.rotation) || 0;
+      setSelectedPoleRotation(current + deltaDeg);
+    }
+
+    function getSelectedPole() {
+      return appState.poles.find(p => p.id === selectedPoleId) || null;
+    }
+
+    function updateSelectedPoleField(field, value) {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      pole[field] = value;
+      saveToLocalStorage();
+      renderMapElements();
+      renderLists();
+      updateHeaderStats();
+      if (field === 'code') {
+        const badgeEl = document.getElementById('activePoleCodeBadge');
+        if (badgeEl) badgeEl.textContent = value;
+      }
+    }
+
+    function updatePoleAccessories() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const checkboxes = document.querySelectorAll('#accessoriesCheckboxGroup input[name="poleAccessory"]:checked');
+      pole.accessories = Array.from(checkboxes).map(cb => cb.value);
+      saveToLocalStorage();
+      renderMapElements();
+      renderLists();
+    }
+
+    function deleteSelectedPole() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const poleIndex = appState.poles.findIndex(p => p.id === pole.id) + 1;
+
+      openConfirmDialog(
+        'ลบข้อมูลเสาไฟฟ้า',
+        `ต้องการลบเสาต้นที่ ${poleIndex} (${pole.code}) และช่วงสายที่เชื่อมต่ออยู่หรือไม่?`,
+        () => {
+          const incomingSpans = appState.spans.filter(s => s.toPoleId === pole.id);
+          const outgoingSpans = appState.spans.filter(s => s.fromPoleId === pole.id);
+
+          appState.spans = appState.spans.filter(s => s.fromPoleId !== pole.id && s.toPoleId !== pole.id);
+
+          if (incomingSpans.length === 1 && outgoingSpans.length === 1) {
+            const prevPole = appState.poles.find(p => p.id === incomingSpans[0].fromPoleId);
+            const nextPole = appState.poles.find(p => p.id === outgoingSpans[0].toPoleId);
+            if (prevPole && nextPole && prevPole.id !== nextPole.id) {
+              const dist = calculateHaversineDistance(prevPole.lat, prevPole.lng, nextPole.lat, nextPole.lng);
+              appState.spans.push({
+                id: 'span_' + Date.now(),
+                fromPoleId: prevPole.id,
+                toPoleId: nextPole.id,
+                gpsDistance: Number(dist.toFixed(2)),
+                manualDistance: null
+              });
+            }
+          }
+
+          appState.poles = appState.poles.filter(p => p.id !== pole.id);
+          selectedPoleId = appState.poles.length > 0 ? appState.poles[appState.poles.length - 1].id : null;
+          saveToLocalStorage();
+          renderAll();
+          showToast(`ลบเสาต้นที่ ${poleIndex} (${pole.code}) เรียบร้อยแล้ว`);
+        }
+      );
+    }
+
+    function recalculateConnectedSpans(poleId) {
+      appState.spans.forEach(span => {
+        if (span.fromPoleId === poleId || span.toPoleId === poleId) {
+          const p1 = appState.poles.find(p => p.id === span.fromPoleId);
+          const p2 = appState.poles.find(p => p.id === span.toPoleId);
+          if (p1 && p2) {
+            span.gpsDistance = Number(calculateHaversineDistance(p1.lat, p1.lng, p2.lat, p2.lng).toFixed(2));
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 5. SPAN DISTANCE & AUTO-PLACEMENT GEODESY MATH
+    // =========================================================================
+    function updateProjectWireSize(size) {
+      appState.wireSize = size || '';
+      saveToLocalStorage();
+      renderWireSizeSelector();
+      renderMapElements();
+      renderLists();
+      showToast(size ? `กำหนดขนาดสายทั้งแฟ้มงานเป็น ${size}` : 'ล้างการเลือกขนาดสายแล้ว');
+    }
+
+    function renderWireSizeSelector() {
+      const sel = document.getElementById('projectWireSizeSelect');
+      const badge = document.getElementById('projectWireSizeBadge');
+      const currentSize = appState.wireSize || '';
+      if (sel && sel.value !== currentSize) {
+        sel.value = currentSize;
+      }
+      if (badge) {
+        if (currentSize) {
+          badge.textContent = currentSize;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+    }
+
+    function openEditSpanModal(spanId) {
+      const span = appState.spans.find(s => s.id === spanId);
+      if (!span) return;
+      editingSpanId = spanId;
+
+      const p1 = appState.poles.find(p => p.id === span.fromPoleId);
+      const p2 = appState.poles.find(p => p.id === span.toPoleId);
+
+      const p1Idx = appState.poles.findIndex(p => p.id === span.fromPoleId) + 1;
+      const p2Idx = appState.poles.findIndex(p => p.id === span.toPoleId) + 1;
+
+      document.getElementById('spanModalFromPole').textContent = p1 ? `ต้นที่ ${p1Idx} (${p1.code})` : '-';
+      document.getElementById('spanModalToPole').textContent = p2 ? `ต้นที่ ${p2Idx} (${p2.code})` : '-';
+      document.getElementById('spanModalGpsDistBadge').textContent = `GPS: ${span.gpsDistance.toFixed(1)} ม.`;
+      document.getElementById('inputManualSpanDist').value = span.manualDistance !== null ? span.manualDistance : span.gpsDistance;
+
+      document.getElementById('editSpanModal').classList.remove('hidden');
+    }
+
+    function setSpanPreset(meters) {
+      document.getElementById('inputManualSpanDist').value = meters;
+    }
+
+    function saveSpanDistance() {
+      const span = appState.spans.find(s => s.id === editingSpanId);
+      if (!span) return;
+
+      const val = parseFloat(document.getElementById('inputManualSpanDist').value);
+      if (isNaN(val) || val <= 0) {
+        showToast('กรุณากรอกระยะทางที่ถูกต้อง (มากกว่า 0 เมตร)', 'error');
+        return;
+      }
+
+      const mode = document.querySelector('input[name="spanApplyMode"]:checked').value;
+
+      if (mode === 'move_pole') {
+        const p1 = appState.poles.find(p => p.id === span.fromPoleId);
+        const p2 = appState.poles.find(p => p.id === span.toPoleId);
+        if (p1 && p2) {
+          const bearing = calculateBearing(p1.lat, p1.lng, p2.lat, p2.lng);
+          const newPos = calculateDestinationPoint(p1.lat, p1.lng, val, bearing);
+          p2.lat = Number(newPos.lat.toFixed(7));
+          p2.lng = Number(newPos.lng.toFixed(7));
+          p2.accuracyNote = `ปรับระยะ ${val} ม.`;
+          recalculateConnectedSpans(p2.id);
+          span.manualDistance = Number(val.toFixed(2));
+          showToast(`ขยับตำแหน่ง ${p2.code} ให้ห่าง ${val} ม. เรียบร้อย`);
+        }
+      } else {
+        span.manualDistance = Number(val.toFixed(2));
+        showToast(`บันทึกระยะวัดจริง ${val} ม. เรียบร้อย`);
+      }
+
+      saveToLocalStorage();
+      renderAll();
+      closeModal('editSpanModal');
+    }
+
+    function resetSpanToGps() {
+      const span = appState.spans.find(s => s.id === editingSpanId);
+      if (!span) return;
+      span.manualDistance = null;
+      saveToLocalStorage();
+      renderAll();
+      closeModal('editSpanModal');
+      showToast('คืนค่าระยะทางตามพิกัด GPS แล้ว');
+    }
+
+    function openAutoPlaceModal() {
+      if (appState.poles.length === 0) {
+        showToast('กรุณาปักเสาต้นแรกก่อนใช้คำสั่งวางเสาตามระยะ', 'error');
+        return;
+      }
+      const basePole = getSelectedPole() || appState.poles[appState.poles.length - 1];
+      selectedPoleId = basePole.id;
+      const baseIdx = appState.poles.findIndex(p => p.id === basePole.id) + 1;
+      document.getElementById('autoPlaceBasePole').textContent = `ต้นที่ ${baseIdx} (${basePole.code})`;
+      setBearingFromPreviousSpan();
+      document.getElementById('autoPlaceModal').classList.remove('hidden');
+    }
+
+    function setBearingFromPreviousSpan() {
+      const basePole = getSelectedPole() || appState.poles[appState.poles.length - 1];
+      if (!basePole) return;
+      const incoming = appState.spans.find(s => s.toPoleId === basePole.id);
+      if (incoming) {
+        const prevPole = appState.poles.find(p => p.id === incoming.fromPoleId);
+        if (prevPole) {
+          const b = calculateBearing(prevPole.lat, prevPole.lng, basePole.lat, basePole.lng);
+          document.getElementById('inputAutoBearing').value = Math.round(b);
+          return;
+        }
+      }
+      document.getElementById('inputAutoBearing').value = 0;
+    }
+
+    function startPickBearingOnMap() {
+      closeModal('autoPlaceModal');
+      mapPickMode = 'bearing';
+      const basePole = getSelectedPole() || appState.poles[appState.poles.length - 1];
+      const baseIdx = appState.poles.findIndex(p => p.id === basePole.id) + 1;
+      document.getElementById('modeBannerText').textContent = `แตะบนแผนที่ในแนวทิศทางที่ต้องการวัดจากเสาต้นที่ ${baseIdx} (${basePole.code})`;
+      document.getElementById('modeBanner').classList.remove('hidden');
+      collapseDrawerOnMobile();
+    }
+
+    function executeAutoPlacePole() {
+      const basePole = getSelectedPole() || appState.poles[appState.poles.length - 1];
+      if (!basePole) return;
+
+      const dist = parseFloat(document.getElementById('inputAutoDistance').value);
+      const bearing = parseFloat(document.getElementById('inputAutoBearing').value) || 0;
+
+      if (isNaN(dist) || dist <= 0) {
+        showToast('กรุณากรอกระยะห่างที่ถูกต้อง', 'error');
+        return;
+      }
+
+      const dest = calculateDestinationPoint(basePole.lat, basePole.lng, dist, bearing);
+      const newPole = addPole(dest.lat, dest.lng, `วัดระยะ ${dist}ม. (${Math.round(bearing)}°)`, basePole.id);
+
+      const createdSpan = appState.spans[appState.spans.length - 1];
+      if (createdSpan && createdSpan.toPoleId === newPole.id) {
+        createdSpan.manualDistance = Number(dist.toFixed(2));
+        saveToLocalStorage();
+        renderAll();
+      }
+
+      closeModal('autoPlaceModal');
+      map.flyTo([newPole.lat, newPole.lng], Math.max(map.getZoom(), 18));
+    }
+
+    // Geodesic Calculations (WGS84 Spherical)
+    function calculateHaversineDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    function calculateBearing(lat1, lon1, lat2, lon2) {
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const toDeg = (rad) => (rad * 180) / Math.PI;
+      const phi1 = toRad(lat1);
+      const phi2 = toRad(lat2);
+      const dLambda = toRad(lon2 - lon1);
+      const y = Math.sin(dLambda) * Math.cos(phi2);
+      const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+      const theta = Math.atan2(y, x);
+      return (toDeg(theta) + 360) % 360;
+    }
+
+    function calculateDestinationPoint(lat, lon, distanceMeters, bearingDeg) {
+      const R = 6371000;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const toDeg = (rad) => (rad * 180) / Math.PI;
+      const delta = distanceMeters / R;
+      const theta = toRad(bearingDeg);
+      const phi1 = toRad(lat);
+      const lambda1 = toRad(lon);
+
+      const sinPhi2 = Math.sin(phi1) * Math.cos(delta) + Math.cos(phi1) * Math.sin(delta) * Math.cos(theta);
+      const phi2 = Math.asin(sinPhi2);
+      const y = Math.sin(theta) * Math.sin(delta) * Math.cos(phi1);
+      const x = Math.cos(delta) - Math.sin(phi1) * sinPhi2;
+      const lambda2 = lambda1 + Math.atan2(y, x);
+
+      return {
+        lat: toDeg(phi2),
+        lng: ((toDeg(lambda2) + 540) % 360) - 180
+      };
+    }
+
+    // =========================================================================
+    // 6. UI RENDERING (MAP MARKERS, POLYLINES, DRAWER, LISTS)
+    // =========================================================================
+    function renderAll() {
+      document.getElementById('projectNameInput').value = appState.projectName;
+      const woBadge = document.getElementById('headerWorkOrderBadge');
+      if (woBadge) {
+        if (appState.workOrder) {
+          woBadge.textContent = appState.workOrder;
+          woBadge.classList.remove('hidden');
+        } else {
+          woBadge.classList.add('hidden');
+        }
+      }
+      renderWireSizeSelector();
+      renderMapElements();
+      renderPoleEditorForm();
+      renderLists();
+      updateHeaderStats();
+      lucide.createIcons();
+    }
+
+    function renderMapElements() {
+      if (!map) return;
+      poleMarkersLayer.clearLayers();
+      spanLinesLayer.clearLayers();
+
+      appState.spans.forEach(span => {
+        const p1 = appState.poles.find(p => p.id === span.fromPoleId);
+        const p2 = appState.poles.find(p => p.id === span.toPoleId);
+        if (!p1 || !p2) return;
+
+        const isManual = span.manualDistance !== null;
+        const effectiveDist = isManual ? span.manualDistance : span.gpsDistance;
+
+        const line = L.polyline([[p1.lat, p1.lng], [p2.lat, p2.lng]], {
+          color: isManual ? '#f59e0b' : '#38bdf8',
+          weight: 3,
+          opacity: 0.92,
+          dashArray: p2.status === 'existing' ? '6, 6' : null
+        }).addTo(spanLinesLayer);
+
+        line.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          openEditSpanModal(span.id);
+        });
+
+        const midLat = (p1.lat + p2.lat) / 2;
+        const midLng = (p1.lng + p2.lng) / 2;
+
+        const labelIcon = L.divIcon({
+          className: '',
+          html: `<div class="span-distance-label ${isManual ? 'manual' : ''}" title="คลิกเพื่อแก้ไขระยะช่วงสาย">
+                  <span>${effectiveDist.toFixed(1)} ม.</span>
+                 </div>`,
+          iconSize: [52, 16],
+          iconAnchor: [26, 8]
+        });
+
+        const labelMarker = L.marker([midLat, midLng], { icon: labelIcon }).addTo(spanLinesLayer);
+        labelMarker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          openEditSpanModal(span.id);
+        });
+      });
+
+      appState.poles.forEach((pole, idx) => {
+        const isSelected = pole.id === selectedPoleId;
+        const isEditable = pole.id === editablePoleId;
+        const seqNumber = idx + 1;
+        const rotationDeg = Number(pole.rotation) || 0;
+
+        let pinStyle = 'background: #1d4ed8;';
+        if (pole.status === 'existing') {
+          pinStyle = 'background: #dc2626;';
+        } else if (pole.status === 'tie_in') {
+          pinStyle = 'background: linear-gradient(90deg, #dc2626 50%, #1d4ed8 50%);';
+        }
+
+        const accList = Array.isArray(pole.accessories) ? pole.accessories : [];
+        const hasFoundation = accList.includes('FOUNDATION(เทโคน)');
+        const hasGuy = accList.includes('สมอบก (Guy)');
+        const hasStub = accList.includes('STUB');
+        const hasArrester = accList.includes('Lightning Arrester');
+        const hasLamp = accList.includes('โคมไฟ');
+
+        const stubHtml = hasStub
+          ? `<span class="acc-stub-bar" style="${pinStyle}" title="STUB"></span>`
+          : '';
+
+        const arresterHtml = hasArrester
+          ? `<span class="acc-arrester-icon" title="Lightning Arrester">
+              <svg viewBox="0 0 24 34" width="13" height="18" aria-hidden="true">
+                <rect x="11" y="0" width="2" height="3" fill="#000000"/>
+                <rect x="4" y="3" width="16" height="14" fill="#000000"/>
+                <rect x="7" y="6" width="10" height="8" fill="#0070ff"/>
+                <polygon points="9.5,6 14.5,6 12,13.5" fill="#000000"/>
+                <rect x="11" y="17" width="2" height="7" fill="#0070ff"/>
+                <rect x="6" y="24" width="12" height="2.2" fill="#0070ff"/>
+                <rect x="8.5" y="27.5" width="7" height="2.2" fill="#0070ff"/>
+                <rect x="10.5" y="31" width="3" height="2.2" fill="#0070ff"/>
+              </svg>
+            </span>`
+          : '';
+
+        const lampHtml = hasLamp
+          ? `<span class="acc-lamp-icon" title="โคมไฟ">
+              <svg viewBox="0 0 28 28" width="27" height="27" aria-hidden="true">
+                <g stroke="#ffffff" stroke-width="3.2" stroke-linecap="round">
+                  <line x1="7.5" y1="7.5" x2="1.5" y2="1.5"/>
+                  <line x1="20.5" y1="7.5" x2="26.5" y2="1.5"/>
+                  <line x1="7.5" y1="20.5" x2="1.5" y2="26.5"/>
+                  <line x1="20.5" y1="20.5" x2="26.5" y2="26.5"/>
+                </g>
+                <g stroke="#111827" stroke-width="1.8" stroke-linecap="round">
+                  <line x1="7.5" y1="7.5" x2="1.5" y2="1.5"/>
+                  <line x1="20.5" y1="7.5" x2="26.5" y2="1.5"/>
+                  <line x1="7.5" y1="20.5" x2="1.5" y2="26.5"/>
+                  <line x1="20.5" y1="20.5" x2="26.5" y2="26.5"/>
+                </g>
+              </svg>
+            </span>`
+          : '';
+
+        const markerIcon = L.divIcon({
+          className: '',
+          html: `
+            <div class="pole-marker-wrapper">
+              <div class="pole-symbol-stage" style="transform: rotate(${rotationDeg}deg);">
+                ${hasFoundation ? '<span class="acc-foundation-ring" title="FOUNDATION(เทโคน)"></span>' : ''}
+                ${stubHtml}
+                ${lampHtml}
+                <div class="pole-pin ${isSelected ? 'selected' : ''} ${isEditable ? 'editing-unlocked' : ''}" style="${pinStyle}">
+                  <span style="display:inline-block; transform: rotate(${-rotationDeg}deg);">${seqNumber}</span>
+                </div>
+                ${hasGuy ? '<span class="acc-guy-wire" title="สมอบก (Guy)"></span>' : ''}
+                ${arresterHtml}
+              </div>
+            </div>
+          `,
+          iconSize: [36, 24],
+          iconAnchor: [18, 12]
+        });
+
+        const marker = L.marker([pole.lat, pole.lng], {
+          icon: markerIcon,
+          draggable: isEditable
+        }).addTo(poleMarkersLayer);
+
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          selectPole(pole.id);
+        });
+
+        if (isEditable) {
+          marker.on('dragend', (e) => {
+            const newLatLng = e.target.getLatLng();
+            pole.lat = Number(newLatLng.lat.toFixed(7));
+            pole.lng = Number(newLatLng.lng.toFixed(7));
+            pole.accuracyNote = 'ย้ายตำแหน่งบนแผนที่';
+            recalculateConnectedSpans(pole.id);
+            saveToLocalStorage();
+            renderAll();
+            showToast(`อัปเดตพิกัดใหม่ของเสาต้นที่ ${seqNumber} (${pole.code}) แล้ว (กดบันทึกตำแหน่งเพื่อล็อก)`);
+          });
+        }
+      });
+    }
+
+    function renderPoleEditorForm() {
+      const pole = getSelectedPole();
+      const emptyState = document.getElementById('noPoleSelectedState');
+      const form = document.getElementById('poleEditorForm');
+
+      if (!pole) {
+        emptyState.classList.remove('hidden');
+        form.classList.add('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      form.classList.remove('hidden');
+
+      const poleIndex = appState.poles.findIndex(p => p.id === pole.id) + 1;
+      const activeLabelEl = document.getElementById('activePoleLabel');
+      const activeBadgeEl = document.getElementById('activePoleCodeBadge');
+      if (activeLabelEl) activeLabelEl.textContent = `กำลังทำงาน: เสาต้นที่ ${poleIndex}`;
+      if (activeBadgeEl) activeBadgeEl.textContent = pole.code || '-';
+
+      const isEditable = pole.id === editablePoleId;
+      const controlCard = document.getElementById('polePositionControlCard');
+      const lockIcon = document.getElementById('poleLockStatusIcon');
+      const lockTitle = document.getElementById('poleLockStatusTitle');
+      const lockDesc = document.getElementById('poleLockStatusDesc');
+      const toggleBtn = document.getElementById('btnTogglePoleEdit');
+      const rotationBox = document.getElementById('poleRotationBox');
+
+      if (isEditable) {
+        controlCard.classList.remove('border-slate-200');
+        controlCard.classList.add('border-volt-500', 'bg-amber-50/30');
+        lockIcon.className = 'w-8 h-8 rounded-xl bg-amber-100 text-volt-600 flex items-center justify-center shrink-0';
+        lockIcon.innerHTML = '<i data-lucide="unlock" class="w-4 h-4"></i>';
+        lockTitle.textContent = 'กำลังแก้ไขตำแหน่งและมุมหมุนเสา';
+        lockDesc.textContent = 'ลากจุดบนแผนที่หรือปรับองศา แล้วกดบันทึก';
+        toggleBtn.classList.add('hidden');
+        rotationBox.classList.remove('hidden');
+      } else {
+        controlCard.classList.remove('border-volt-500', 'bg-amber-50/30');
+        controlCard.classList.add('border-slate-200');
+        lockIcon.className = 'w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0';
+        lockIcon.innerHTML = '<i data-lucide="lock" class="w-4 h-4"></i>';
+        lockTitle.textContent = 'บันทึกตำแหน่งเสาแล้ว (ล็อกอยู่)';
+        lockDesc.textContent = 'กดปุ่มแก้ไขเพื่อลากย้ายจุดหรือหมุนมุมเสา';
+        toggleBtn.classList.remove('hidden');
+        toggleBtn.className = 'px-3 py-2 rounded-xl bg-volt-500 hover:bg-volt-400 text-navy-950 font-display font-bold text-xs flex items-center gap-1.5 shadow shrink-0 transition';
+        toggleBtn.innerHTML = '<i data-lucide="edit-3" class="w-3.5 h-3.5"></i><span>แก้ไขตำแหน่ง/หมุน</span>';
+        rotationBox.classList.add('hidden');
+      }
+
+      const rot = Number(pole.rotation) || 0;
+      document.getElementById('inputPoleRotation').value = rot;
+      document.getElementById('poleRotationValueBadge').textContent = `${rot}°`;
+
+      const codeSelect = document.getElementById('inputPoleCode');
+      if (!Array.from(codeSelect.options).some(opt => opt.value === pole.code)) {
+        const legacyOpt = document.createElement('option');
+        legacyOpt.value = pole.code;
+        legacyOpt.textContent = pole.code;
+        codeSelect.prepend(legacyOpt);
+      }
+      codeSelect.value = pole.code;
+      document.getElementById('inputPoleStatus').value = pole.status;
+
+      const typeSelect = document.getElementById('inputPoleType');
+      if (!Array.from(typeSelect.options).some(opt => opt.value === pole.type)) {
+        const legacyTypeOpt = document.createElement('option');
+        legacyTypeOpt.value = pole.type;
+        legacyTypeOpt.textContent = pole.type;
+        typeSelect.prepend(legacyTypeOpt);
+      }
+      typeSelect.value = pole.type;
+
+      const accList = Array.isArray(pole.accessories) ? pole.accessories : [];
+      document.querySelectorAll('#accessoriesCheckboxGroup input[name="poleAccessory"]').forEach(cb => {
+        cb.checked = accList.includes(cb.value);
+      });
+
+      document.getElementById('inputPoleNotes').value = pole.notes || '';
+      document.getElementById('displayLat').textContent = pole.lat.toFixed(6);
+      document.getElementById('displayLng').textContent = pole.lng.toFixed(6);
+      document.getElementById('poleAccuracyInfo').textContent = pole.accuracyNote || 'ปักบนแผนที่';
+    }
+
+    function renderLists() {
+      document.getElementById('tabSpanCount').textContent = appState.spans.length;
+      document.getElementById('tabPoleCount').textContent = appState.poles.length;
+
+      const spanContainer = document.getElementById('spanListContainer');
+      if (appState.spans.length === 0) {
+        spanContainer.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 text-center border border-slate-200 text-sm text-slate-500">
+            ยังไม่มีช่วงสาย (ปักเสาอย่างน้อย 2 ต้นเพื่อสร้างระยะช่วงสายอัตโนมัติ)
+          </div>
+        `;
+      } else {
+        spanContainer.innerHTML = appState.spans.map((span, idx) => {
+          const p1 = appState.poles.find(p => p.id === span.fromPoleId);
+          const p2 = appState.poles.find(p => p.id === span.toPoleId);
+          const p1Idx = appState.poles.findIndex(p => p.id === span.fromPoleId) + 1;
+          const p2Idx = appState.poles.findIndex(p => p.id === span.toPoleId) + 1;
+          const isManual = span.manualDistance !== null;
+          const effective = isManual ? span.manualDistance : span.gpsDistance;
+          const wireSizeText = appState.wireSize || 'ยังไม่ระบุขนาดสาย';
+
+          return `
+            <div class="bg-white p-3.5 rounded-2xl border ${isManual ? 'border-amber-300 bg-amber-50/20' : 'border-slate-200'} shadow-sm flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 font-display font-bold text-sm text-navy-900 flex-wrap">
+                  <span class="text-xs text-slate-400">#${idx + 1}</span>
+                  <span>ต้นที่ ${p1Idx} (${p1 ? p1.code : '?'})</span>
+                  <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-volt-600"></i>
+                  <span>ต้นที่ ${p2Idx} (${p2 ? p2.code : '?'})</span>
+                </div>
+                <div class="flex items-center gap-2 mt-1 text-xs flex-wrap">
+                  <span class="font-display font-bold text-base ${isManual ? 'text-volt-600' : 'text-blue-700'}">
+                    ${effective.toFixed(1)} เมตร
+                  </span>
+                  <span class="px-2 py-0.5 rounded-md font-display font-semibold text-[11px] ${appState.wireSize ? 'bg-navy-900 text-volt-400' : 'bg-slate-100 text-slate-500'}">
+                    สาย ${escapeHtml(wireSizeText)}
+                  </span>
+                  ${isManual
+                    ? `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-semibold text-[10px]">ระยะวัดจริง (GPS: ${span.gpsDistance.toFixed(1)}ม.)</span>`
+                    : `<span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-semibold text-[10px]">คำนวณจาก GPS</span>`
+                  }
+                </div>
+              </div>
+              <button onclick="openEditSpanModal('${span.id}')" 
+                class="shrink-0 px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-display font-semibold text-xs flex items-center gap-1 shadow-sm">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5 text-volt-400"></i>
+                <span>แก้ไขระยะ</span>
+              </button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const poleContainer = document.getElementById('poleListContainer');
+      if (appState.poles.length === 0) {
+        poleContainer.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 text-center border border-slate-200 text-sm text-slate-500">
+            ยังไม่มีเสาไฟฟ้าในโครงการนี้
+          </div>
+        `;
+      } else {
+        poleContainer.innerHTML = appState.poles.map((pole, idx) => {
+          const isSelected = pole.id === selectedPoleId;
+          const seqNum = idx + 1;
+          let statusBadge = '<span class="text-[10px] bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-semibold">ปักใหม่</span>';
+          let dotStyle = 'background: #1d4ed8;';
+          if (pole.status === 'existing') {
+            statusBadge = '<span class="text-[10px] bg-red-100 text-red-800 px-2 py-0.5 rounded-full font-semibold">เสาเดิม</span>';
+            dotStyle = 'background: #dc2626;';
+          } else if (pole.status === 'tie_in') {
+            statusBadge = '<span class="text-[10px] bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-semibold">เชื่อมระบบ</span>';
+            dotStyle = 'background: linear-gradient(90deg, #dc2626 50%, #1d4ed8 50%);';
+          }
+
+          return `
+            <div onclick="selectPole('${pole.id}'); map.flyTo([${pole.lat}, ${pole.lng}], 19);" 
+              class="cursor-pointer bg-white p-3 rounded-2xl border ${isSelected ? 'border-volt-500 ring-2 ring-volt-400/40' : 'border-slate-200'} shadow-sm hover:bg-slate-50 transition flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="w-5 h-5 rounded-none text-white text-[11px] font-display font-bold flex items-center justify-center shrink-0" style="${dotStyle}">${seqNum}</span>
+                  <span class="font-display font-bold text-sm text-navy-900">ต้นที่ ${seqNum} : ${escapeHtml(pole.code)}</span>
+                  ${statusBadge}
+                </div>
+                <div class="text-xs text-slate-600 mt-1 truncate">
+                  เสาขนาด ${escapeHtml(pole.type)}${pole.accessories && pole.accessories.length ? ' • ' + escapeHtml(pole.accessories.join(', ')) : ''}
+                </div>
+                <div class="text-[11px] font-mono text-slate-400 mt-0.5">
+                  ${pole.lat.toFixed(6)}, ${pole.lng.toFixed(6)}
+                </div>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    function updateHeaderStats() {
+      document.getElementById('headerPoleCount').textContent = appState.poles.length;
+      const totalDist = appState.spans.reduce((acc, s) => acc + (s.manualDistance !== null ? s.manualDistance : s.gpsDistance), 0);
+      document.getElementById('headerTotalDist').textContent = totalDist.toFixed(1);
+    }
+
+    // =========================================================================
+    // 7. SUMMARY MODAL & EXPORTS (CSV, KML, JSON)
+    // =========================================================================
+    function openSummaryModal() {
+      document.getElementById('summaryProjectSubtitle').textContent = appState.projectName;
+
+      const woEl = document.getElementById('sumMetaWorkOrder');
+      if (appState.workOrder) {
+        woEl.textContent = `เลขที่งาน: ${appState.workOrder}`;
+        woEl.classList.remove('hidden');
+      } else {
+        woEl.classList.add('hidden');
+      }
+      const wireMetaEl = document.getElementById('sumMetaWireSize');
+      if (wireMetaEl) {
+        if (appState.wireSize) {
+          wireMetaEl.textContent = `ขนาดสาย: ${appState.wireSize}`;
+          wireMetaEl.classList.remove('hidden');
+        } else {
+          wireMetaEl.classList.add('hidden');
+        }
+      }
+      document.getElementById('sumMetaDate').textContent = appState.surveyDate ? `วันที่สำรวจ: ${appState.surveyDate}` : '';
+      document.getElementById('sumMetaLocation').textContent = `สถานที่: ${appState.location || '-'}`;
+      document.getElementById('sumMetaSurveyor').textContent = `ผู้สำรวจ: ${appState.surveyor || '-'}`;
+
+      const totalPoles = appState.poles.length;
+      const totalSpans = appState.spans.length;
+      const totalGps = appState.spans.reduce((sum, s) => sum + s.gpsDistance, 0);
+      const totalEff = appState.spans.reduce((sum, s) => sum + (s.manualDistance !== null ? s.manualDistance : s.gpsDistance), 0);
+
+      document.getElementById('sumTotalPoles').textContent = `${totalPoles} ต้น`;
+      document.getElementById('sumTotalSpans').textContent = `${totalSpans} ช่วง`;
+      document.getElementById('sumGpsDistance').textContent = `${totalGps.toFixed(1)} ม.`;
+      document.getElementById('sumEffectiveDistance').textContent = `${totalEff.toFixed(1)} ม.`;
+
+      const typeCounts = {};
+      const accCounts = {};
+      appState.poles.forEach(p => {
+        const key = `${p.type} (${p.status === 'existing' ? 'เสาเดิม' : p.status === 'tie_in' ? 'เชื่อมระบบ' : 'ปักใหม่'})`;
+        typeCounts[key] = (typeCounts[key] || 0) + 1;
+        if (Array.isArray(p.accessories)) {
+          p.accessories.forEach(acc => {
+            accCounts[acc] = (accCounts[acc] || 0) + 1;
+          });
+        }
+      });
+
+      const breakdownEl = document.getElementById('poleTypeBreakdown');
+      const breakdownBadges = [];
+      Object.entries(typeCounts).forEach(([label, count]) => {
+        breakdownBadges.push(`<span class="bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-xl font-semibold text-navy-900">เสา ${escapeHtml(label)}: <strong>${count} ต้น</strong></span>`);
+      });
+      Object.entries(accCounts).forEach(([accLabel, count]) => {
+        breakdownBadges.push(`<span class="bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl font-semibold text-amber-900">${escapeHtml(accLabel)}: <strong>${count} ชุด</strong></span>`);
+      });
+
+      breakdownEl.innerHTML = breakdownBadges.length === 0
+        ? '<span class="text-slate-400">ไม่มีข้อมูลเสา</span>'
+        : breakdownBadges.join('');
+
+      const tbody = document.getElementById('scheduleTableBody');
+      if (appState.poles.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400">ยังไม่มีข้อมูลเสาไฟฟ้า</td></tr>';
+      } else {
+        tbody.innerHTML = appState.poles.map((pole, idx) => {
+          const incomingSpan = appState.spans.find(s => s.toPoleId === pole.id);
+          const fromPole = incomingSpan ? appState.poles.find(p => p.id === incomingSpan.fromPoleId) : null;
+          const distText = incomingSpan
+            ? (incomingSpan.manualDistance !== null ? `${incomingSpan.manualDistance.toFixed(1)} (วัดจริง)` : `${incomingSpan.gpsDistance.toFixed(1)}`)
+            : '-';
+          const wireText = incomingSpan ? (appState.wireSize || '-') : '-';
+          const accText = pole.accessories && pole.accessories.length > 0 ? pole.accessories.join(', ') : '-';
+
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-3 font-display font-bold text-navy-900">ต้นที่ ${idx + 1} (${escapeHtml(pole.code)})</td>
+              <td class="py-2.5 px-3">${escapeHtml(pole.type)}</td>
+              <td class="py-2.5 px-3 text-slate-700">${escapeHtml(accText)}</td>
+              <td class="py-2.5 px-3 font-semibold">${fromPole ? escapeHtml(fromPole.code) : 'จุดเริ่มต้น'}</td>
+              <td class="py-2.5 px-3 font-semibold text-navy-900">${escapeHtml(wireText)}</td>
+              <td class="py-2.5 px-3 font-bold text-volt-600">${distText}</td>
+              <td class="py-2.5 px-3 font-mono text-[11px]">${pole.lat.toFixed(6)}, ${pole.lng.toFixed(6)}</td>
+              <td class="py-2.5 px-3 text-slate-500">${escapeHtml(pole.notes || '-')}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('summaryModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function exportCSV() {
+      if (appState.poles.length === 0) {
+        showToast('ไม่มีข้อมูลเสาสำหรับส่งออก', 'error');
+        return;
+      }
+
+      const headers = ['ลำดับเสา', 'รหัสเสา', 'สถานะ', 'ขนาด/ประเภทเสา', 'อุปกรณ์ประกอบเพิ่มเติม', 'จากเสา', 'ขนาดสาย', 'ระยะGPS(ม.)', 'ระยะวัดจริง(ม.)', 'ระยะใช้งานสุทธิ(ม.)', 'Latitude', 'Longitude', 'หมายเหตุ'];
+      const rows = appState.poles.map((pole, idx) => {
+        const incomingSpan = appState.spans.find(s => s.toPoleId === pole.id);
+        const fromPole = incomingSpan ? appState.poles.find(p => p.id === incomingSpan.fromPoleId) : null;
+        const statusText = pole.status === 'existing' ? 'เสาเดิม' : pole.status === 'tie_in' ? 'เสาเชื่อมระบบ' : 'ปักใหม่';
+        const gpsDist = incomingSpan ? incomingSpan.gpsDistance.toFixed(2) : '0';
+        const manDist = incomingSpan && incomingSpan.manualDistance !== null ? incomingSpan.manualDistance.toFixed(2) : '';
+        const effDist = incomingSpan ? (incomingSpan.manualDistance !== null ? incomingSpan.manualDistance : incomingSpan.gpsDistance).toFixed(2) : '0';
+        const wireText = incomingSpan ? (appState.wireSize || '') : '';
+        const accText = pole.accessories && pole.accessories.length > 0 ? pole.accessories.join(' + ') : '';
+
+        return [
+          idx + 1,
+          pole.code,
+          statusText,
+          pole.type,
+          accText,
+          fromPole ? fromPole.code : 'จุดเริ่มต้น',
+          wireText,
+          gpsDist,
+          manDist,
+          effDist,
+          pole.lat.toFixed(7),
+          pole.lng.toFixed(7),
+          (pole.notes || '').replace(/"/g, '""')
+        ].map(v => `"${v}"`).join(',');
+      });
+
+      const metaRows = [
+        `"ชื่อโครงการ","${(appState.projectName || '').replace(/"/g, '""')}"`,
+        `"เลขที่งาน (Work Order)","${(appState.workOrder || '').replace(/"/g, '""')}"`,
+        `"ขนาดสายไฟฟ้า (ทั้งแฟ้มงาน)","${(appState.wireSize || '-').replace(/"/g, '""')}"`,
+        `"สถานที่ปฏิบัติงาน","${(appState.location || '').replace(/"/g, '""')}"`,
+        `"ผู้สำรวจ / หัวหน้าชุด","${(appState.surveyor || '').replace(/"/g, '""')}"`,
+        `"วันที่สำรวจ","${appState.surveyDate || ''}"`,
+        ''
+      ];
+
+      const csvContent = '\uFEFF' + [metaRows.join('\n'), headers.join(','), ...rows].join('\n');
+      downloadFile(csvContent, `${sanitizeFileName(appState.projectName)}_PoleSchedule.csv`, 'text/csv;charset=utf-8;');
+      showToast('ส่งออกไฟล์ Excel (CSV) เรียบร้อย');
+    }
+
+    function exportKML() {
+      if (appState.poles.length === 0) {
+        showToast('ไม่มีข้อมูลเสาสำหรับส่งออก', 'error');
+        return;
+      }
+
+      const placemarksPoles = appState.poles.map((p, idx) => {
+        const accText = p.accessories && p.accessories.length > 0 ? p.accessories.join(', ') : '-';
+        return `
+        <Placemark>
+          <name>ต้นที่ ${idx + 1} (${escapeXml(p.code)})</name>
+          <description><![CDATA[
+            <b>ลำดับ:</b> เสาต้นที่ ${idx + 1}<br/>
+            <b>รหัสเสา:</b> ${escapeXml(p.code)}<br/>
+            <b>ขนาด/ประเภท:</b> ${escapeXml(p.type)}<br/>
+            <b>อุปกรณ์ประกอบเพิ่มเติม:</b> ${escapeXml(accText)}<br/>
+            <b>สถานะ:</b> ${p.status}<br/>
+            <b>หมายเหตุ:</b> ${escapeXml(p.notes || '-')}
+          ]]></description>
+          <Point>
+            <coordinates>${p.lng},${p.lat},0</coordinates>
+          </Point>
+        </Placemark>`;
+      }).join('\n');
+
+      const placemarksSpans = appState.spans.map((s, idx) => {
+        const p1 = appState.poles.find(p => p.id === s.fromPoleId);
+        const p2 = appState.poles.find(p => p.id === s.toPoleId);
+        if (!p1 || !p2) return '';
+        const dist = s.manualDistance !== null ? s.manualDistance : s.gpsDistance;
+        const wireLabel = appState.wireSize ? ` [${appState.wireSize}]` : '';
+        return `
+        <Placemark>
+          <name>ช่วงที่ ${idx + 1}: ${p1.code} - ${p2.code}${escapeXml(wireLabel)} (${dist.toFixed(1)} ม.)</name>
+          <LineString>
+            <tessellate>1</tessellate>
+            <coordinates>${p1.lng},${p1.lat},0 ${p2.lng},${p2.lat},0</coordinates>
+          </LineString>
+        </Placemark>`;
+      }).join('\n');
+
+      const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escapeXml(appState.projectName)}</name>
+    ${placemarksPoles}
+    ${placemarksSpans}
+  </Document>
+</kml>`;
+
+      downloadFile(kml, `${sanitizeFileName(appState.projectName)}_Route.kml`, 'application/vnd.google-earth.kml+xml');
+      showToast('ส่งออกไฟล์ KML สำหรับ Google Earth เรียบร้อย');
+    }
+
+    function exportJSON() {
+      const jsonStr = JSON.stringify(appState, null, 2);
+      downloadFile(jsonStr, `${sanitizeFileName(appState.projectName)}_Backup.json`, 'application/json');
+      showToast('บันทึกไฟล์สำรองข้อมูล JSON เรียบร้อย');
+    }
+
+    function importJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed && Array.isArray(parsed.poles) && Array.isArray(parsed.spans)) {
+            appState = {
+              id: 'proj_' + Date.now(),
+              ownerId: currentUser ? currentUser.id : 'user_poramet',
+              projectName: parsed.projectName || 'โครงการนำเข้าจากไฟล์',
+              workOrder: parsed.workOrder || '',
+              location: parsed.location || '',
+              surveyor: parsed.surveyor || (currentUser ? currentUser.name : ''),
+              surveyDate: parsed.surveyDate || new Date().toISOString().split('T')[0],
+              wireSize: parsed.wireSize || '',
+              updatedAt: Date.now(),
+              poles: parsed.poles.map(p => ({
+                ...p,
+                rotation: Number(p.rotation) || 0,
+                accessories: Array.isArray(p.accessories) ? p.accessories : (p.accessory && p.accessory !== 'ไม่มี' ? [p.accessory] : [])
+              })),
+              spans: parsed.spans.map(s => ({
+                id: s.id,
+                fromPoleId: s.fromPoleId,
+                toPoleId: s.toPoleId,
+                gpsDistance: s.gpsDistance,
+                manualDistance: s.manualDistance !== undefined ? s.manualDistance : null
+              }))
+            };
+            if (!appState.wireSize && Array.isArray(parsed.spans)) {
+              const legacySpanWithWire = parsed.spans.find(s => s.wireSize);
+              if (legacySpanWithWire) appState.wireSize = legacySpanWithWire.wireSize;
+            }
+            selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+            editablePoleId = null;
+            saveToLocalStorage();
+            renderAll();
+            closeModal('summaryModal');
+            enterWorkspace();
+            showToast(`นำเข้าแฟ้มงาน "${appState.projectName}" สำเร็จ`);
+          } else {
+            showToast('รูปแบบไฟล์ JSON ไม่ถูกต้อง', 'error');
+          }
+        } catch (err) {
+          showToast('ไม่สามารถอ่านไฟล์ JSON ได้', 'error');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 8. UI HELPERS (DRAWER, TABS, LAYERS, DIALOGS, STORAGE)
+    // =========================================================================
+    function toggleMapLayer() {
+      if (currentLayerType === 'satellite') {
+        map.removeLayer(satelliteLayer);
+        streetLayer.addTo(map);
+        currentLayerType = 'street';
+        document.getElementById('layerLabel').textContent = 'แผนที่ถนน';
+      } else {
+        map.removeLayer(streetLayer);
+        satelliteLayer.addTo(map);
+        currentLayerType = 'satellite';
+        document.getElementById('layerLabel').textContent = 'ดาวเทียม';
+      }
+    }
+
+    function fitAllPoles() {
+      if (appState.poles.length === 0) {
+        showToast('ยังไม่มีหมุดเสาบนแผนที่');
+        return;
+      }
+      const bounds = L.latLngBounds(appState.poles.map(p => [p.lat, p.lng]));
+      map.fitBounds(bounds, { padding: [60, 60], maxZoom: 19 });
+    }
+
+    function switchTab(tabName) {
+      activeTab = tabName;
+      ['pole', 'span', 'list'].forEach(t => {
+        const btn = document.getElementById(`tabBtn-${t}`);
+        const content = document.getElementById(`tabContent-${t}`);
+        if (t === tabName) {
+          btn.classList.add('bg-volt-500', 'text-navy-950', 'shadow');
+          btn.classList.remove('hover:bg-white/10');
+          content.classList.remove('hidden');
+        } else {
+          btn.classList.remove('bg-volt-500', 'text-navy-950', 'shadow');
+          btn.classList.add('hover:bg-white/10');
+          content.classList.add('hidden');
+        }
+      });
+      lucide.createIcons();
+    }
+
+    function toggleDrawer() {
+      if (window.innerWidth >= 768) return;
+      isDrawerExpanded = !isDrawerExpanded;
+      const body = document.getElementById('drawerBody');
+      const chevron = document.getElementById('drawerChevron');
+      if (isDrawerExpanded) {
+        body.classList.remove('hidden');
+        chevron.setAttribute('data-lucide', 'chevron-down');
+      } else {
+        body.classList.add('hidden');
+        chevron.setAttribute('data-lucide', 'chevron-up');
+      }
+      lucide.createIcons();
+    }
+
+    function expandDrawerOnMobile() {
+      if (window.innerWidth < 768 && !isDrawerExpanded) {
+        toggleDrawer();
+      }
+    }
+
+    function collapseDrawerOnMobile() {
+      if (window.innerWidth < 768 && isDrawerExpanded) {
+        toggleDrawer();
+      }
+    }
+
+    function closeModal(modalId) {
+      document.getElementById(modalId).classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 8.5 MULTI-PROJECT FOLDER MANAGER (CREATE, EDIT, SWITCH, DELETE JOBS)
+    // =========================================================================
+    function openProjectManagerModal(openCreateForm = false, openEditCurrent = false) {
+      renderSavedJobsList();
+      const closeBtn = document.getElementById('btnCloseProjectModal');
+      if (hasEnteredWorkspace && appState && appState.id) {
+        closeBtn.classList.remove('hidden');
+        closeBtn.classList.add('flex');
+      } else {
+        closeBtn.classList.add('hidden');
+        closeBtn.classList.remove('flex');
+      }
+
+      document.getElementById('projectManagerModal').classList.remove('hidden');
+
+      if (openCreateForm) {
+        toggleNewJobForm(true);
+      } else if (openEditCurrent) {
+        openEditJobForm(appState.id);
+      } else {
+        toggleNewJobForm(false);
+      }
+      lucide.createIcons();
+    }
+
+    function closeProjectManagerModal() {
+      if (!hasEnteredWorkspace) return;
+      document.getElementById('projectManagerModal').classList.add('hidden');
+    }
+
+    function toggleNewJobForm(show) {
+      const card = document.getElementById('jobFormCard');
+      if (!show) {
+        card.classList.add('hidden');
+        document.getElementById('editingJobId').value = '';
+        return;
+      }
+
+      document.getElementById('editingJobId').value = '';
+      document.getElementById('jobFormTitle').innerHTML = '<i data-lucide="file-plus-2" class="w-4 h-4 text-volt-600"></i><span>สร้างแฟ้มงานใหม่</span>';
+      document.getElementById('jobFormSubmitText').textContent = 'สร้างแฟ้มงานและเข้าสู่หน้างาน';
+
+      document.getElementById('jobInputName').value = '';
+      document.getElementById('jobInputDate').value = new Date().toISOString().split('T')[0];
+
+      card.classList.remove('hidden');
+      lucide.createIcons();
+      setTimeout(() => document.getElementById('jobInputName').focus(), 50);
+    }
+
+    function openEditJobForm(projectId) {
+      const proj = projectsStore.projects.find(p => p.id === projectId);
+      if (!proj) return;
+
+      document.getElementById('editingJobId').value = proj.id;
+      document.getElementById('jobFormTitle').innerHTML = '<i data-lucide="edit-3" class="w-4 h-4 text-volt-600"></i><span>แก้ไขข้อมูลแฟ้มงาน</span>';
+      document.getElementById('jobFormSubmitText').textContent = 'บันทึกการแก้ไข';
+
+      document.getElementById('jobInputName').value = proj.projectName || '';
+      document.getElementById('jobInputDate').value = proj.surveyDate || new Date().toISOString().split('T')[0];
+
+      document.getElementById('jobFormCard').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function saveJobForm() {
+      const name = document.getElementById('jobInputName').value.trim();
+      if (!name) {
+        showToast('กรุณากรอกชื่องาน / ชื่อโครงการ', 'error');
+        document.getElementById('jobInputName').focus();
+        return;
+      }
+
+      const editingId = document.getElementById('editingJobId').value;
+      const surveyDate = document.getElementById('jobInputDate').value;
+
+      if (editingId) {
+        const target = projectsStore.projects.find(p => p.id === editingId);
+        if (target) {
+          target.projectName = name;
+          target.surveyDate = surveyDate;
+          target.updatedAt = Date.now();
+
+          if (target.id === appState.id) {
+            appState.projectName = name;
+            appState.surveyDate = surveyDate;
+            renderAll();
+          }
+          persistProjectsStore();
+          renderSavedJobsList();
+          toggleNewJobForm(false);
+          showToast(`อัปเดตข้อมูลงาน "${name}" เรียบร้อย`);
+        }
+      } else {
+        const newProjId = 'proj_' + Date.now();
+        const newProject = {
+          id: newProjId,
+          ownerId: currentUser ? currentUser.id : 'user_poramet',
+          projectName: name,
+          workOrder: '',
+          location: '',
+          surveyor: currentUser ? currentUser.name : '',
+          surveyDate: surveyDate || new Date().toISOString().split('T')[0],
+          wireSize: '',
+          updatedAt: Date.now(),
+          poles: [],
+          spans: []
+        };
+
+        projectsStore.projects.unshift(newProject);
+        projectsStore.activeProjectId = newProjId;
+        appState = JSON.parse(JSON.stringify(newProject));
+        selectedPoleId = null;
+        editablePoleId = null;
+
+        persistProjectsStore();
+        renderAll();
+        toggleNewJobForm(false);
+        enterWorkspace();
+        showToast(`สร้างแฟ้มงาน "${name}" เรียบร้อย พร้อมปักหมุดเสา`);
+      }
+    }
+
+    function switchProject(projectId) {
+      saveToLocalStorage();
+      const target = projectsStore.projects.find(p => p.id === projectId);
+      if (!target) return;
+
+      projectsStore.activeProjectId = target.id;
+      appState = JSON.parse(JSON.stringify(target));
+      selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+      editablePoleId = null;
+
+      persistProjectsStore();
+      renderAll();
+      enterWorkspace();
+      showToast(`เปิดแฟ้มงาน "${appState.projectName}" แล้ว`);
+    }
+
+    function confirmDeleteProject(projectId) {
+      const target = projectsStore.projects.find(p => p.id === projectId);
+      if (!target) return;
+
+      openConfirmDialog(
+        'ลบแฟ้มงาน',
+        `ต้องการลบแฟ้มงาน "${target.projectName}" และข้อมูลเสาทั้งหมดในแฟ้มนี้หรือไม่?`,
+        () => {
+          projectsStore.projects = projectsStore.projects.filter(p => p.id !== projectId);
+
+          const remainingUserProjects = getUserProjects();
+          if (remainingUserProjects.length === 0) {
+            const fallbackProj = {
+              id: 'proj_' + Date.now(),
+              ownerId: currentUser ? currentUser.id : 'user_poramet',
+              projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
+              workOrder: '',
+              location: '',
+              surveyor: currentUser ? currentUser.name : '',
+              surveyDate: new Date().toISOString().split('T')[0],
+              wireSize: '',
+              updatedAt: Date.now(),
+              poles: [],
+              spans: []
+            };
+            projectsStore.activeProjectId = fallbackProj.id;
+            appState = JSON.parse(JSON.stringify(fallbackProj));
+            hasEnteredWorkspace = false;
+          } else if (projectId === appState.id) {
+            const nextProj = remainingUserProjects[0];
+            projectsStore.activeProjectId = nextProj.id;
+            appState = JSON.parse(JSON.stringify(nextProj));
+            hasEnteredWorkspace = false;
+          }
+
+          selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+          editablePoleId = null;
+          persistProjectsStore();
+          renderAll();
+          renderSavedJobsList();
+          const closeBtn = document.getElementById('btnCloseProjectModal');
+          if (!hasEnteredWorkspace && closeBtn) {
+            closeBtn.classList.add('hidden');
+            closeBtn.classList.remove('flex');
+          }
+          showToast(`ลบแฟ้มงาน "${target.projectName}" เรียบร้อย`);
+        }
+      );
+    }
+
+    function renderSavedJobsList() {
+      const container = document.getElementById('savedJobsListContainer');
+      const userProjects = getUserProjects();
+      document.getElementById('savedJobsCount').textContent = userProjects.length;
+
+      if (userProjects.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border-2 border-dashed border-slate-300 space-y-3">
+            <div class="w-14 h-14 bg-amber-100 text-volt-600 rounded-2xl flex items-center justify-center mx-auto">
+              <i data-lucide="folder-plus" class="w-7 h-7"></i>
+            </div>
+            <div class="font-display font-bold text-base text-navy-900">ยังไม่มีแฟ้มงานของ${currentUser ? ' ' + escapeHtml(currentUser.name) : ''}</div>
+            <p class="text-xs text-slate-500 max-w-sm mx-auto">กดปุ่ม <strong>"+ เพิ่มงานใหม่"</strong> ด้านบนเพื่อสร้างแฟ้มงานปักเสาไฟฟ้าของคุณ</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = userProjects.map(proj => {
+        const isCurrent = hasEnteredWorkspace && proj.id === appState.id;
+        const poleCount = Array.isArray(proj.poles) ? proj.poles.length : 0;
+        const totalDist = Array.isArray(proj.spans)
+          ? proj.spans.reduce((sum, s) => sum + (s.manualDistance !== null ? s.manualDistance : s.gpsDistance), 0)
+          : 0;
+        const updatedText = proj.updatedAt
+          ? new Date(proj.updatedAt).toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : '';
+
+        return `
+          <div class="bg-white p-4 rounded-2xl border-2 ${isCurrent ? 'border-volt-500 bg-amber-50/30 shadow-md' : 'border-slate-200 hover:border-navy-900/40 shadow-sm'} transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 cursor-pointer" onclick="switchProject('${proj.id}')">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="w-8 h-8 rounded-xl ${isCurrent ? 'bg-volt-500 text-navy-950' : 'bg-navy-900 text-volt-400'} flex items-center justify-center shrink-0">
+                  <i data-lucide="folder" class="w-4 h-4"></i>
+                </span>
+                <span class="font-display font-bold text-sm sm:text-base text-navy-900 truncate">${escapeHtml(proj.projectName || 'ไม่มีชื่องาน')}</span>
+                ${isCurrent ? '<span class="bg-volt-500 text-navy-950 text-[10px] font-display font-bold px-2 py-0.5 rounded-full">กำลังเปิดอยู่</span>' : ''}
+                ${proj.workOrder ? `<span class="bg-navy-900 text-volt-300 text-[10px] font-display font-semibold px-2 py-0.5 rounded-md">${escapeHtml(proj.workOrder)}</span>` : ''}
+              </div>
+
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1.5">
+                <span class="font-semibold text-navy-900 flex items-center gap-1">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-volt-600"></i>
+                  ${poleCount} ต้น
+                </span>
+                <span class="font-semibold text-emerald-700 flex items-center gap-1">
+                  <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+                  ${totalDist.toFixed(1)} ม.
+                </span>
+                ${proj.location ? `<span class="truncate max-w-[200px]">📍 ${escapeHtml(proj.location)}</span>` : ''}
+                ${proj.surveyor ? `<span>👷 ${escapeHtml(proj.surveyor)}</span>` : ''}
+              </div>
+
+              <div class="text-[11px] text-slate-400 mt-1">
+                ${proj.surveyDate ? `วันที่สำรวจ: ${proj.surveyDate} • ` : ''}อัปเดตล่าสุด: ${updatedText}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+              <button type="button" onclick="event.stopPropagation(); openEditJobForm('${proj.id}')" 
+                class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition" title="แก้ไขรายละเอียดงาน">
+                <i data-lucide="edit-3" class="w-4 h-4 pointer-events-none"></i>
+              </button>
+              <button type="button" onclick="event.stopPropagation(); confirmDeleteProject('${proj.id}')" 
+                class="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 transition" title="ลบแฟ้มงานนี้">
+                <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
+              </button>
+              <button type="button" onclick="event.stopPropagation(); switchProject('${proj.id}')" 
+                class="px-3.5 py-2 rounded-xl ${isCurrent ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-navy-900 hover:bg-navy-800'} text-white font-display font-bold text-xs shadow flex items-center gap-1.5">
+                <i data-lucide="folder-open" class="w-3.5 h-3.5 text-volt-400 pointer-events-none"></i>
+                <span>${isCurrent ? 'เข้าทำงานต่อ' : 'เปิดแฟ้มงาน'}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function persistProjectsStore() {
+      try {
+        localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projectsStore));
+      } catch (e) {
+        console.error('Failed to save projects store', e);
+      }
+    }
+
+    function saveToLocalStorage() {
+      try {
+        appState.updatedAt = Date.now();
+        if (!appState.id) appState.id = 'proj_' + Date.now();
+        if (!appState.ownerId && currentUser) appState.ownerId = currentUser.id;
+        projectsStore.activeProjectId = appState.id;
+
+        const idx = projectsStore.projects.findIndex(p => p.id === appState.id);
+        const snapshot = JSON.parse(JSON.stringify(appState));
+        if (idx >= 0) {
+          projectsStore.projects[idx] = snapshot;
+        } else {
+          projectsStore.projects.unshift(snapshot);
+        }
+        persistProjectsStore();
+      } catch (e) {
+        console.error('Failed to save state', e);
+      }
+    }
+
+    function loadFromLocalStorage() {
+      try {
+        const rawMulti = localStorage.getItem(PROJECTS_STORAGE_KEY);
+        if (rawMulti) {
+          const parsedMulti = JSON.parse(rawMulti);
+          if (parsedMulti && Array.isArray(parsedMulti.projects) && parsedMulti.projects.length > 0) {
+            projectsStore = parsedMulti;
+            projectsStore.projects.forEach(p => {
+              if (!p.ownerId) p.ownerId = 'user_poramet';
+            });
+            const active = projectsStore.projects.find(p => p.id === projectsStore.activeProjectId) || projectsStore.projects[0];
+            appState = normalizeProjectObject(active);
+            selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+            return;
+          }
+        }
+
+        const rawLegacy = localStorage.getItem(STORAGE_KEY);
+        if (rawLegacy) {
+          const parsed = JSON.parse(rawLegacy);
+          if (parsed && Array.isArray(parsed.poles)) {
+            const migrated = normalizeProjectObject(parsed);
+            projectsStore = {
+              activeProjectId: migrated.id,
+              projects: [migrated]
+            };
+            appState = JSON.parse(JSON.stringify(migrated));
+            selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+            persistProjectsStore();
+            return;
+          }
+        }
+
+        const defaultProj = normalizeProjectObject(appState);
+        projectsStore = {
+          activeProjectId: defaultProj.id,
+          projects: [defaultProj]
+        };
+        appState = JSON.parse(JSON.stringify(defaultProj));
+      } catch (e) {
+        console.error('Failed to load state', e);
+      }
+    }
+
+    function normalizeProjectObject(obj) {
+      const legacySpanWithWire = Array.isArray(obj.spans) ? obj.spans.find(s => s.wireSize) : null;
+      return {
+        id: obj.id || ('proj_' + Date.now()),
+        ownerId: obj.ownerId || 'user_poramet',
+        projectName: obj.projectName || 'โครงการปักเสาขยายเขตไฟฟ้า',
+        workOrder: obj.workOrder || '',
+        location: obj.location || '',
+        surveyor: obj.surveyor || '',
+        surveyDate: obj.surveyDate || new Date().toISOString().split('T')[0],
+        wireSize: obj.wireSize || (legacySpanWithWire ? legacySpanWithWire.wireSize : ''),
+        updatedAt: obj.updatedAt || Date.now(),
+        poles: Array.isArray(obj.poles)
+          ? obj.poles.map(p => ({
+              ...p,
+              rotation: Number(p.rotation) || 0,
+              accessories: Array.isArray(p.accessories)
+                ? p.accessories
+                : (p.accessory && p.accessory !== 'ไม่มี' ? [p.accessory] : [])
+            }))
+          : [],
+        spans: Array.isArray(obj.spans)
+          ? obj.spans.map(s => ({
+              id: s.id,
+              fromPoleId: s.fromPoleId,
+              toPoleId: s.toPoleId,
+              gpsDistance: s.gpsDistance,
+              manualDistance: s.manualDistance !== undefined ? s.manualDistance : null
+            }))
+          : []
+      };
+    }
+
+    function confirmClearProject() {
+      openConfirmDialog(
+        'ล้างข้อมูลโครงการทั้งหมด',
+        'ข้อมูลหมุดเสาและช่วงสายทั้งหมดในโครงการนี้จะถูกลบถาวร ยืนยันหรือไม่?',
+        () => {
+          appState.poles = [];
+          appState.spans = [];
+          selectedPoleId = null;
+          editablePoleId = null;
+          saveToLocalStorage();
+          renderAll();
+          showToast('ล้างข้อมูลโครงการทั้งหมดเรียบร้อย');
+        }
+      );
+    }
+
+    function copyPoleCoords() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const text = `${pole.lat.toFixed(7)}, ${pole.lng.toFixed(7)}`;
+      const tempInput = document.createElement('input');
+      tempInput.value = text;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast(`คัดลอกพิกัด ${text} แล้ว`);
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error' ? 'bg-red-600 text-white' : 'bg-navy-900 text-white border border-volt-400/50';
+      toast.className = `${bgClass} px-4 py-2.5 rounded-2xl shadow-xl font-display font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all duration-200`;
+      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-8px)';
+        setTimeout(() => toast.remove(), 220);
+      }, 2800);
+    }
+
+    let confirmCallback = null;
+    function openConfirmDialog(title, message, onConfirm) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      confirmCallback = onConfirm;
+      const dialog = document.getElementById('confirmDialog');
+      dialog.classList.remove('hidden');
+      lucide.createIcons();
+      const okBtn = document.getElementById('confirmOkBtn');
+      okBtn.onclick = function () {
+        const cb = confirmCallback;
+        closeConfirmDialog();
+        if (typeof cb === 'function') cb();
+      };
+    }
+
+    function closeConfirmDialog() {
+      document.getElementById('confirmDialog').classList.add('hidden');
+      confirmCallback = null;
+    }
+
+    function downloadFile(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function sanitizeFileName(name) {
+      return (name || 'PoleStaking').replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeXml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+  </script>
+</body>
+</html>
