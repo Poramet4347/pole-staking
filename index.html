@@ -217,27 +217,42 @@
       color: #92400e;
     }
 
-    /* GPS Pulse Marker */
+    /* GPS Pulse Marker & Heading Cone */
     .gps-dot {
-      width: 18px;
-      height: 18px;
+      width: 20px;
+      height: 20px;
       background-color: #2563eb;
       border: 3px solid #ffffff;
       border-radius: 50%;
-      box-shadow: 0 0 10px rgba(37, 99, 235, 0.8);
+      box-shadow: 0 0 12px rgba(37, 99, 235, 0.9);
       position: relative;
+      transition: transform 0.15s linear;
+    }
+
+    .gps-heading-cone {
+      position: absolute;
+      top: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 7px solid transparent;
+      border-right: 7px solid transparent;
+      border-bottom: 13px solid #2563eb;
+      filter: drop-shadow(0 -1px 2px rgba(255,255,255,0.9));
+      pointer-events: none;
     }
 
     .gps-dot::after {
       content: '';
       position: absolute;
-      top: -9px;
-      left: -9px;
+      top: -8px;
+      left: -8px;
       width: 30px;
       height: 30px;
       border-radius: 50%;
       background-color: rgba(37, 99, 235, 0.35);
-      animation: gpsPulse 2s infinite ease-out;
+      animation: gpsPulse 1.4s infinite ease-out;
     }
 
     @keyframes gpsPulse {
@@ -310,7 +325,6 @@
 
       <!-- Top Right Actions -->
       <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
-        <!-- Save & Return to Folders Button -->
         <button onclick="saveAndReturnToFolders()" 
           class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-display font-bold text-xs sm:text-sm px-3 sm:px-3.5 py-2.5 rounded-2xl shadow-lg border border-emerald-400/50 flex items-center gap-1.5 transition"
           title="บันทึกข้อมูลงานและกลับสู่หน้าแฟ้มงาน">
@@ -318,7 +332,6 @@
           <span>บันทึกงาน</span>
         </button>
 
-        <!-- Summary & Export Modal Trigger -->
         <button onclick="openSummaryModal()" 
           class="bg-navy-900/95 hover:bg-navy-800 active:scale-95 text-white font-display font-semibold text-xs sm:text-sm px-3 sm:px-3.5 py-2.5 rounded-2xl shadow-lg border border-white/15 flex items-center gap-1.5 transition"
           title="สรุปข้อมูลและส่งออกรายงาน">
@@ -337,7 +350,7 @@
       </button>
     </div>
 
-    <!-- Map Area -->
+    <!-- Map Area (70%) -->
     <main class="relative h-[70%] md:h-full w-full md:w-[70%] shrink-0">
       <div id="map"></div>
 
@@ -410,7 +423,7 @@
       </div>
     </main>
 
-    <!-- Collapsible Control Panel -->
+    <!-- Collapsible Control Panel (30%) -->
     <aside id="controlDrawer" 
       class="drawer-transition relative z-30 bg-white w-full h-[30%] md:w-[30%] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col">
       
@@ -742,7 +755,7 @@
 
   <!-- MODAL 1: EDIT SPAN DISTANCE -->
   <div id="editSpanModal" class="hidden fixed inset-0 z-50 bg-navy-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
       <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
         <div class="flex items-center gap-2">
           <i data-lucide="ruler" class="w-5 h-5 text-volt-400"></i>
@@ -1168,8 +1181,8 @@
         </div>
       </div>
       <div class="flex justify-end gap-2 pt-1">
-        <button onclick="closeConfirmDialog()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs">ยกเลิก</button>
-        <button id="confirmOkBtn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-display font-bold text-xs shadow">ยืนยัน</button>
+        <button type="button" onclick="closeConfirmDialog()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs">ยกเลิก</button>
+        <button type="button" id="confirmOkBtn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-display font-bold text-xs shadow">ยืนยัน</button>
       </div>
     </div>
   </div>
@@ -1218,6 +1231,7 @@
     let branchFromPoleId = null;
     let editingSpanId = null;
     let hasEnteredWorkspace = false;
+    let confirmCallback = null;
 
     // Map & Layer References
     let map = null;
@@ -1230,44 +1244,15 @@
     let gpsMarker = null;
     let gpsAccuracyCircle = null;
     let gpsWatchId = null;
+    let gpsFastPollTimer = null;
     let lastKnownGps = null;
+    let lastGpsHeading = null;
     let isGpsFollowMe = true;
     let hasCenteredOnGpsOnce = false;
 
     // =========================================================================
-    // 2. INITIALIZATION & LOGIN / PROJECT FLOW
+    // 2. USER PROFILES & STORAGE INITIALIZATION
     // =========================================================================
-    window.onload = function () {
-      lucide.createIcons();
-      loadFromLocalStorage();
-      initMap();
-      renderAll();
-
-      document.getElementById('projectNameInput').addEventListener('input', (e) => {
-        appState.projectName = e.target.value || 'โครงการปักเสาไฟฟ้า';
-        saveToLocalStorage();
-      });
-
-      document.getElementById('projectNameInput').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.target.blur();
-          showToast(`บันทึกชื่องาน "${appState.projectName}" แล้ว`);
-        }
-      });
-
-      initLoginScreen();
-    };
-
-    function initLoginScreen() {
-      loadUsersList();
-      renderUserProfilesList();
-      document.getElementById('loginScreen').classList.remove('hidden');
-      document.getElementById('projectManagerModal').classList.add('hidden');
-      document.getElementById('workspaceContainer').classList.add('hidden');
-      lucide.createIcons();
-    }
-
     function loadUsersList() {
       try {
         const raw = localStorage.getItem(USERS_STORAGE_KEY);
@@ -1293,6 +1278,64 @@
       } catch (e) {
         console.error('Failed to save users list', e);
       }
+    }
+
+    function loadFromLocalStorage() {
+      try {
+        const rawMulti = localStorage.getItem(PROJECTS_STORAGE_KEY);
+        if (rawMulti) {
+          const parsed = JSON.parse(rawMulti);
+          if (parsed && Array.isArray(parsed.projects)) {
+            projectsStore = parsed;
+            projectsStore.projects.forEach(p => {
+              if (!p.ownerId) p.ownerId = 'user_poramet';
+            });
+            return;
+          }
+        }
+
+        // Migrate legacy v1 single project if available
+        const rawLegacy = localStorage.getItem(STORAGE_KEY);
+        if (rawLegacy) {
+          const legacyProj = JSON.parse(rawLegacy);
+          if (legacyProj && Array.isArray(legacyProj.poles)) {
+            legacyProj.id = legacyProj.id || 'proj_' + Date.now();
+            legacyProj.ownerId = 'user_poramet';
+            legacyProj.updatedAt = Date.now();
+            projectsStore = {
+              activeProjectId: legacyProj.id,
+              projects: [legacyProj]
+            };
+            saveProjectsStoreOnly();
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load projects store', e);
+      }
+    }
+
+    function saveProjectsStoreOnly() {
+      try {
+        localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projectsStore));
+      } catch (e) {
+        console.error('Failed to save projects store', e);
+      }
+    }
+
+    function saveToLocalStorage() {
+      if (!currentUser) return;
+      appState.ownerId = currentUser.id;
+      appState.updatedAt = Date.now();
+      projectsStore.activeProjectId = appState.id;
+
+      const idx = projectsStore.projects.findIndex(p => p.id === appState.id);
+      const snapshot = JSON.parse(JSON.stringify(appState));
+      if (idx >= 0) {
+        projectsStore.projects[idx] = snapshot;
+      } else {
+        projectsStore.projects.unshift(snapshot);
+      }
+      saveProjectsStoreOnly();
     }
 
     function renderUserProfilesList() {
@@ -1386,7 +1429,7 @@
           usersList = usersList.filter(u => u.id !== userId);
           saveUsersList();
           projectsStore.projects = projectsStore.projects.filter(p => p.ownerId !== userId);
-          saveToLocalStorage();
+          saveProjectsStoreOnly();
           renderUserProfilesList();
           showToast(`ลบรายชื่อ "${user.name}" เรียบร้อยแล้ว`);
         }
@@ -1446,11 +1489,14 @@
       hasEnteredWorkspace = true;
       document.getElementById('projectManagerModal').classList.add('hidden');
       document.getElementById('workspaceContainer').classList.remove('hidden');
+      renderAll();
       if (map) {
         setTimeout(() => {
           map.invalidateSize();
           if (appState.poles.length > 0) {
             fitAllPoles();
+          } else if (lastKnownGps) {
+            map.setView([lastKnownGps.lat, lastKnownGps.lng], 19);
           }
         }, 80);
       }
@@ -1468,16 +1514,261 @@
       if (titleInput && titleInput.value.trim()) {
         appState.projectName = titleInput.value.trim();
       }
-
-      if (editablePoleId) {
-        editablePoleId = null;
-      }
-
+      editablePoleId = null;
       saveToLocalStorage();
       openProjectManagerModal(false, false);
       showToast(`บันทึกแฟ้มงาน "${appState.projectName}" เรียบร้อยแล้ว`);
     }
 
+    // =========================================================================
+    // 2.5 MULTI-PROJECT FOLDER MANAGER (CREATE, EDIT, SWITCH, DELETE JOBS)
+    // =========================================================================
+    function openProjectManagerModal(openCreateForm = false, editCurrentJob = false) {
+      renderSavedJobsList();
+      const closeBtn = document.getElementById('btnCloseProjectModal');
+      if (closeBtn) {
+        if (hasEnteredWorkspace && projectsStore.projects.some(p => p.id === appState.id)) {
+          closeBtn.classList.remove('hidden');
+          closeBtn.classList.add('flex');
+        } else {
+          closeBtn.classList.add('hidden');
+          closeBtn.classList.remove('flex');
+        }
+      }
+
+      if (editCurrentJob) {
+        openEditJobForm(appState.id);
+      } else if (openCreateForm) {
+        toggleNewJobForm(true);
+      } else {
+        toggleNewJobForm(false);
+      }
+
+      document.getElementById('projectManagerModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeProjectManagerModal() {
+      document.getElementById('projectManagerModal').classList.add('hidden');
+      if (hasEnteredWorkspace) {
+        document.getElementById('workspaceContainer').classList.remove('hidden');
+        if (map) setTimeout(() => map.invalidateSize(), 80);
+      }
+    }
+
+    function setJobDateToToday() {
+      const dateInput = document.getElementById('jobInputDate');
+      if (!dateInput) return;
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      dateInput.value = `${yyyy}-${mm}-${dd}`;
+    }
+
+    function toggleNewJobForm(show) {
+      const card = document.getElementById('jobFormCard');
+      if (!card) return;
+      if (show) {
+        document.getElementById('editingJobId').value = '';
+        document.getElementById('jobFormTitle').innerHTML = '<i data-lucide="file-plus-2" class="w-5 h-5 text-volt-600"></i><span>สร้างแฟ้มงานใหม่</span>';
+        document.getElementById('jobFormSubmitText').textContent = 'สร้างแฟ้มงานและเข้าสู่หน้างาน';
+        document.getElementById('jobInputName').value = '';
+        setJobDateToToday();
+        card.classList.remove('hidden');
+        setTimeout(() => document.getElementById('jobInputName').focus(), 60);
+      } else {
+        card.classList.add('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function openEditJobForm(jobId) {
+      const job = projectsStore.projects.find(p => p.id === jobId) || (appState.id === jobId ? appState : null);
+      if (!job) return;
+      document.getElementById('editingJobId').value = job.id;
+      document.getElementById('jobFormTitle').innerHTML = '<i data-lucide="edit-3" class="w-5 h-5 text-volt-600"></i><span>แก้ไขข้อมูลแฟ้มงาน</span>';
+      document.getElementById('jobFormSubmitText').textContent = 'บันทึกการแก้ไขและเข้าสู่หน้างาน';
+      document.getElementById('jobInputName').value = job.projectName || '';
+      document.getElementById('jobInputDate').value = job.surveyDate || new Date().toISOString().split('T')[0];
+      document.getElementById('jobFormCard').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function saveJobForm() {
+      const name = (document.getElementById('jobInputName').value || '').trim();
+      const surveyDate = document.getElementById('jobInputDate').value || new Date().toISOString().split('T')[0];
+      const editingId = document.getElementById('editingJobId').value;
+
+      if (!name) {
+        showToast('กรุณากรอกชื่องาน / ชื่อโครงการ', 'error');
+        document.getElementById('jobInputName').focus();
+        return;
+      }
+
+      if (editingId) {
+        const existingIdx = projectsStore.projects.findIndex(p => p.id === editingId);
+        if (existingIdx >= 0) {
+          projectsStore.projects[existingIdx].projectName = name;
+          projectsStore.projects[existingIdx].surveyDate = surveyDate;
+          projectsStore.projects[existingIdx].updatedAt = Date.now();
+          appState = JSON.parse(JSON.stringify(projectsStore.projects[existingIdx]));
+        } else if (appState.id === editingId) {
+          appState.projectName = name;
+          appState.surveyDate = surveyDate;
+        }
+        saveToLocalStorage();
+        showToast(`บันทึกแก้ไขแฟ้มงาน "${name}" เรียบร้อยแล้ว`);
+        enterWorkspace();
+      } else {
+        const newJob = {
+          id: 'proj_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+          ownerId: currentUser ? currentUser.id : 'user_poramet',
+          projectName: name,
+          workOrder: '',
+          location: '',
+          surveyor: currentUser ? currentUser.name : '',
+          surveyDate: surveyDate,
+          wireSize: '',
+          updatedAt: Date.now(),
+          poles: [],
+          spans: []
+        };
+        appState = newJob;
+        selectedPoleId = null;
+        editablePoleId = null;
+        saveToLocalStorage();
+        showToast(`สร้างแฟ้มงาน "${name}" เรียบร้อยแล้ว`);
+        enterWorkspace();
+      }
+    }
+
+    function openSavedJob(jobId) {
+      const target = projectsStore.projects.find(p => p.id === jobId);
+      if (!target) return;
+      appState = JSON.parse(JSON.stringify(target));
+      selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+      editablePoleId = null;
+      saveToLocalStorage();
+      showToast(`เปิดแฟ้มงาน "${appState.projectName}"`);
+      enterWorkspace();
+    }
+
+    function confirmDeleteJob(jobId) {
+      const target = projectsStore.projects.find(p => p.id === jobId);
+      if (!target) return;
+
+      openConfirmDialog(
+        'ลบแฟ้มงาน',
+        `ต้องการลบแฟ้มงาน "${target.projectName}" และข้อมูลเสาทั้งหมด (${target.poles.length} ต้น) ในแฟ้มนี้หรือไม่?`,
+        () => {
+          projectsStore.projects = projectsStore.projects.filter(p => p.id !== jobId);
+          saveProjectsStoreOnly();
+          if (appState.id === jobId) {
+            hasEnteredWorkspace = false;
+            const remaining = getUserProjects();
+            if (remaining.length > 0) {
+              appState = JSON.parse(JSON.stringify(remaining[0]));
+            } else {
+              appState = {
+                id: 'proj_' + Date.now(),
+                ownerId: currentUser ? currentUser.id : 'user_poramet',
+                projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
+                workOrder: '',
+                location: '',
+                surveyor: currentUser ? currentUser.name : '',
+                surveyDate: new Date().toISOString().split('T')[0],
+                wireSize: '',
+                updatedAt: Date.now(),
+                poles: [],
+                spans: []
+              };
+            }
+          }
+          renderSavedJobsList();
+          showToast(`ลบแฟ้มงาน "${target.projectName}" เรียบร้อยแล้ว`);
+        }
+      );
+    }
+
+    function renderSavedJobsList() {
+      const container = document.getElementById('savedJobsListContainer');
+      const countEl = document.getElementById('savedJobsCount');
+      const userJobs = getUserProjects().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+      if (countEl) countEl.textContent = userJobs.length;
+      if (!container) return;
+
+      if (userJobs.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border-2 border-dashed border-slate-300 space-y-2">
+            <div class="w-12 h-12 rounded-2xl bg-amber-100 text-volt-600 flex items-center justify-center mx-auto">
+              <i data-lucide="folder-open" class="w-6 h-6"></i>
+            </div>
+            <h4 class="font-display font-bold text-navy-900 text-sm">ยังไม่มีแฟ้มงานในรายชื่อนี้</h4>
+            <p class="text-xs text-slate-500">กดปุ่ม <strong>"+ เพิ่มงานใหม่"</strong> ด้านบนเพื่อสร้างแฟ้มงานแรกของคุณ</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      container.innerHTML = userJobs.map(job => {
+        const poleCount = Array.isArray(job.poles) ? job.poles.length : 0;
+        const totalDist = Array.isArray(job.spans)
+          ? job.spans.reduce((acc, s) => acc + (s.manualDistance !== null ? s.manualDistance : s.gpsDistance), 0)
+          : 0;
+        const isCurrent = hasEnteredWorkspace && job.id === appState.id;
+
+        return `
+          <div onclick="openSavedJob('${job.id}')"
+            class="group cursor-pointer bg-white hover:bg-amber-50/40 p-4 rounded-2xl border-2 ${isCurrent ? 'border-volt-500 ring-2 ring-volt-400/30' : 'border-slate-200 hover:border-volt-400'} shadow-sm transition flex items-center justify-between gap-3">
+            <div class="flex items-start gap-3 min-w-0">
+              <div class="w-11 h-11 rounded-2xl ${isCurrent ? 'bg-volt-500 text-navy-950' : 'bg-navy-900 text-volt-400'} flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                <i data-lucide="folder" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h4 class="font-display font-bold text-sm sm:text-base text-navy-900 truncate">${escapeHtml(job.projectName)}</h4>
+                  ${isCurrent ? '<span class="text-[10px] font-display font-bold bg-volt-500 text-navy-950 px-2 py-0.5 rounded-full">กำลังเปิดอยู่</span>' : ''}
+                </div>
+                <div class="flex items-center gap-3 text-xs text-slate-600 mt-1 flex-wrap">
+                  <span class="flex items-center gap-1 font-semibold text-navy-900">
+                    <i data-lucide="map-pin" class="w-3.5 h-3.5 text-volt-600"></i>
+                    ${poleCount} ต้น
+                  </span>
+                  <span class="flex items-center gap-1 font-semibold text-emerald-700">
+                    <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+                    ${totalDist.toFixed(1)} ม.
+                  </span>
+                  ${job.surveyDate ? `<span class="text-slate-400">วันที่ ${escapeHtml(job.surveyDate)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="event.stopPropagation(); openEditJobForm('${job.id}')"
+                class="p-2 rounded-xl text-slate-500 hover:text-navy-900 hover:bg-slate-100 transition" title="แก้ไขชื่องาน/วันที่">
+                <i data-lucide="edit-2" class="w-4 h-4 pointer-events-none"></i>
+              </button>
+              <button type="button" onclick="event.stopPropagation(); confirmDeleteJob('${job.id}')"
+                class="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition" title="ลบแฟ้มงาน">
+                <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
+              </button>
+              <span class="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-navy-900 group-hover:bg-volt-500 text-white group-hover:text-navy-950 font-display font-bold text-xs transition">
+                <span>เปิดงาน</span>
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5 pointer-events-none"></i>
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 2.8 MAP INITIALIZATION
+    // =========================================================================
     function initMap() {
       const defaultCoords = [7.0084, 100.4747]; // Hat Yai / Southern Thailand default
 
@@ -1526,8 +1817,32 @@
     }
 
     // =========================================================================
-    // 3. GEOLOCATION & REAL-TIME CONTINUOUS GPS TRACKING
+    // 3. GEOLOCATION & HIGH-FREQUENCY REAL-TIME GPS TRACKING
     // =========================================================================
+    function handleIncomingGpsPosition(pos) {
+      const { latitude, longitude, accuracy, heading } = pos.coords;
+      const now = Date.now();
+
+      let computedHeading = (typeof heading === 'number' && !isNaN(heading)) ? heading : lastGpsHeading;
+      if (lastKnownGps) {
+        const movedDist = calculateHaversineDistance(lastKnownGps.lat, lastKnownGps.lng, latitude, longitude);
+        if (movedDist >= 0.8 && (typeof heading !== 'number' || isNaN(heading))) {
+          computedHeading = calculateBearing(lastKnownGps.lat, lastKnownGps.lng, latitude, longitude);
+        }
+      }
+      lastGpsHeading = computedHeading;
+      lastKnownGps = { lat: latitude, lng: longitude, accuracy, heading: computedHeading, timestamp: now };
+
+      updateGpsVisuals(latitude, longitude, accuracy, computedHeading);
+
+      if (!hasCenteredOnGpsOnce && appState.poles.length === 0 && map) {
+        hasCenteredOnGpsOnce = true;
+        map.setView([latitude, longitude], 19);
+      } else if (isGpsFollowMe && hasEnteredWorkspace && map) {
+        map.setView([latitude, longitude], map.getZoom(), { animate: true, duration: 0.2, easeLinearity: 1 });
+      }
+    }
+
     function startContinuousGpsTracking() {
       if (!navigator.geolocation) return;
       if (gpsWatchId !== null) return;
@@ -1535,30 +1850,45 @@
       updateGpsFollowButtonUI();
 
       gpsWatchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          const { latitude, longitude, accuracy } = pos.coords;
-          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
-          updateGpsVisuals(latitude, longitude, accuracy);
-
-          if (!hasCenteredOnGpsOnce && appState.poles.length === 0) {
-            hasCenteredOnGpsOnce = true;
-            map.setView([latitude, longitude], 19);
-          } else if (isGpsFollowMe && hasEnteredWorkspace) {
-            map.panTo([latitude, longitude], { animate: true, duration: 0.5 });
-          }
-        },
+        handleIncomingGpsPosition,
         (err) => {
           console.warn('GPS tracking warning:', err.message);
         },
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 }
       );
+
+      if (gpsFastPollTimer === null) {
+        gpsFastPollTimer = setInterval(() => {
+          if (!hasEnteredWorkspace && appState.poles.length > 0) return;
+          navigator.geolocation.getCurrentPosition(
+            handleIncomingGpsPosition,
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 3000 }
+          );
+        }, 800);
+      }
+
+      if (window.DeviceOrientationEvent) {
+        window.addEventListener('deviceorientation', (e) => {
+          let compassDeg = null;
+          if (typeof e.webkitCompassHeading === 'number') {
+            compassDeg = e.webkitCompassHeading;
+          } else if (e.alpha !== null) {
+            compassDeg = (360 - e.alpha) % 360;
+          }
+          if (compassDeg !== null && lastKnownGps) {
+            lastGpsHeading = compassDeg;
+            updateGpsVisuals(lastKnownGps.lat, lastKnownGps.lng, lastKnownGps.accuracy, compassDeg);
+          }
+        }, { passive: true });
+      }
     }
 
     function setGpsFollowMode(enabled, announce = true) {
       isGpsFollowMe = enabled;
       updateGpsFollowButtonUI();
       if (enabled && lastKnownGps && map) {
-        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.6 });
+        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.3 });
       }
       if (announce) {
         showToast(enabled ? 'เปิดโหมดเลื่อนแผนที่ตามตำแหน่งตัวฉันตลอดเวลา' : 'ปิดโหมดล็อกกล้องตามตัว (หมุดยังขยับตาม GPS ต่อเนื่อง)');
@@ -1593,26 +1923,31 @@
 
     function toggleGpsFollowMode() {
       if (!navigator.geolocation) {
-        showToast('เบราว์เซอร์นี้ไม่รองรับ GPS', 'error');
+        showToast('อุปกรณ์นี้ไม่รองรับ GPS', 'error');
         return;
-      }
-      if (gpsWatchId === null) {
-        startContinuousGpsTracking();
       }
       setGpsFollowMode(!isGpsFollowMe, true);
     }
 
-    function updateGpsVisuals(lat, lng, accuracy) {
+    function updateGpsVisuals(lat, lng, accuracy, heading = null) {
+      if (!map) return;
       const badge = document.getElementById('gpsAccuracyBadge');
-      badge.textContent = `±${Math.round(accuracy)}ม.`;
-      badge.classList.remove('hidden');
+      if (badge) {
+        badge.textContent = `±${Math.round(accuracy)}ม.`;
+        badge.classList.remove('hidden');
+      }
+
+      const hasHeading = typeof heading === 'number' && !isNaN(heading);
+      const rotStyle = hasHeading ? `transform: rotate(${Math.round(heading)}deg);` : '';
+      const coneHtml = hasHeading ? `<div class="gps-heading-cone"></div>` : '';
+      const markerHtml = `<div class="gps-dot" style="${rotStyle}">${coneHtml}</div>`;
 
       if (!gpsMarker) {
         const icon = L.divIcon({
           className: '',
-          html: '<div class="gps-dot"></div>',
-          iconSize: [18, 18],
-          iconAnchor: [9, 9]
+          html: markerHtml,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
         });
         gpsMarker = L.marker([lat, lng], { icon, interactive: false, zIndexOffset: 1000 }).addTo(map);
         gpsAccuracyCircle = L.circle([lat, lng], {
@@ -1624,6 +1959,10 @@
         }).addTo(map);
       } else {
         gpsMarker.setLatLng([lat, lng]);
+        const el = gpsMarker.getElement();
+        if (el) {
+          el.innerHTML = markerHtml;
+        }
         gpsAccuracyCircle.setLatLng([lat, lng]);
         gpsAccuracyCircle.setRadius(accuracy);
       }
@@ -1637,7 +1976,7 @@
 
       if (lastKnownGps && lastKnownGps.accuracy <= 25) {
         const pole = addPole(lastKnownGps.lat, lastKnownGps.lng, `GPS จุดที่ยืน (±${Math.round(lastKnownGps.accuracy)}ม.)`);
-        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.6 });
+        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.5 });
         showToast(`ปักเสาตามจุดที่ยืนปัจจุบัน (${pole.code}) ความแม่นยำ ±${Math.round(lastKnownGps.accuracy)} ม.`);
         return;
       }
@@ -1646,10 +1985,10 @@
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const { latitude, longitude, accuracy } = pos.coords;
-          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
-          updateGpsVisuals(latitude, longitude, accuracy);
+          lastKnownGps = { lat: latitude, lng: longitude, accuracy, heading: lastGpsHeading, timestamp: Date.now() };
+          updateGpsVisuals(latitude, longitude, accuracy, lastGpsHeading);
           const pole = addPole(latitude, longitude, `GPS จุดที่ยืน (±${Math.round(accuracy)}ม.)`);
-          map.flyTo([latitude, longitude], 19, { duration: 0.6 });
+          map.flyTo([latitude, longitude], 19, { duration: 0.5 });
           showToast(`ปักเสาตามจุดที่ยืนปัจจุบัน (${pole.code}) ความแม่นยำ ±${Math.round(accuracy)} ม.`);
         },
         () => {
@@ -1672,8 +2011,8 @@
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const { latitude, longitude, accuracy } = pos.coords;
-          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
-          updateGpsVisuals(latitude, longitude, accuracy);
+          lastKnownGps = { lat: latitude, lng: longitude, accuracy, heading: lastGpsHeading, timestamp: Date.now() };
+          updateGpsVisuals(latitude, longitude, accuracy, lastGpsHeading);
           pole.lat = latitude;
           pole.lng = longitude;
           pole.accuracyNote = `GPS ±${Math.round(accuracy)}ม.`;
@@ -1686,7 +2025,7 @@
         () => {
           showToast('ไม่สามารถดึงพิกัด GPS ได้', 'error');
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     }
 
@@ -1925,6 +2264,26 @@
       );
     }
 
+    function confirmClearProject() {
+      if (appState.poles.length === 0) {
+        showToast('ไม่มีข้อมูลในโครงการนี้');
+        return;
+      }
+      openConfirmDialog(
+        'ล้างข้อมูลทั้งหมดในโครงการ',
+        `ต้องการลบเสาและช่วงสายทั้งหมด (${appState.poles.length} ต้น) ออกจากแฟ้มงานนี้หรือไม่?`,
+        () => {
+          appState.poles = [];
+          appState.spans = [];
+          selectedPoleId = null;
+          editablePoleId = null;
+          saveToLocalStorage();
+          renderAll();
+          showToast('ล้างข้อมูลเสาและช่วงสายทั้งหมดเรียบร้อยแล้ว');
+        }
+      );
+    }
+
     function recalculateConnectedSpans(poleId) {
       appState.spans.forEach(span => {
         if (span.fromPoleId === poleId || span.toPoleId === poleId) {
@@ -1935,6 +2294,21 @@
           }
         }
       });
+    }
+
+    function copyPoleCoords() {
+      const pole = getSelectedPole();
+      if (!pole) return;
+      const text = `${pole.lat.toFixed(7)}, ${pole.lng.toFixed(7)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast(`คัดลอกพิกัด ${text} แล้ว`);
+        }).catch(() => {
+          showToast(`พิกัด: ${text}`);
+        });
+      } else {
+        showToast(`พิกัด: ${text}`);
+      }
     }
 
     // =========================================================================
@@ -2472,7 +2846,7 @@
           }
 
           return `
-            <div onclick="selectPole('${pole.id}'); map.flyTo([${pole.lat}, ${pole.lng}], 19);" 
+            <div onclick="selectPole('${pole.id}'); if(map) map.flyTo([${pole.lat}, ${pole.lng}], 19);" 
               class="cursor-pointer bg-white p-3 rounded-2xl border ${isSelected ? 'border-volt-500 ring-2 ring-volt-400/40' : 'border-slate-200'} shadow-sm hover:bg-slate-50 transition flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -2756,7 +3130,7 @@
     }
 
     // =========================================================================
-    // 8. UI HELPERS (DRAWER, TABS, LAYERS, DIALOGS, STORAGE)
+    // 8. UI HELPERS (DRAWER, TABS, LAYERS, DIALOGS, TOASTS)
     // =========================================================================
     function setMapLayer(type) {
       if (!map) return;
@@ -2788,12 +3162,6 @@
           btn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-display font-semibold flex items-center gap-1 text-slate-700 hover:bg-slate-100 transition';
         }
       });
-    }
-
-    function toggleMapLayer() {
-      const order = ['satellite', 'hybrid', 'street'];
-      const next = order[(order.indexOf(currentLayerType) + 1) % order.length];
-      setMapLayer(next);
     }
 
     function fitAllPoles() {
@@ -2864,452 +3232,52 @@
       document.getElementById(modalId).classList.add('hidden');
     }
 
-    // =========================================================================
-    // 8.5 MULTI-PROJECT FOLDER MANAGER (CREATE, EDIT, SWITCH, DELETE JOBS)
-    // =========================================================================
-    function openProjectManagerModal(openCreateForm = false, openEditCurrent = false) {
-      renderSavedJobsList();
-      const closeBtn = document.getElementById('btnCloseProjectModal');
-      if (hasEnteredWorkspace && appState && appState.id) {
-        closeBtn.classList.remove('hidden');
-        closeBtn.classList.add('flex');
-      } else {
-        closeBtn.classList.add('hidden');
-        closeBtn.classList.remove('flex');
-      }
-
-      document.getElementById('projectManagerModal').classList.remove('hidden');
-
-      if (openCreateForm) {
-        toggleNewJobForm(true);
-      } else if (openEditCurrent && appState && appState.id) {
-        openEditJobForm(appState.id);
-      } else {
-        toggleNewJobForm(false);
-      }
-      lucide.createIcons();
-    }
-
-    function getLocalTodayDateString() {
-      const now = new Date();
-      const offsetMs = now.getTimezoneOffset() * 60000;
-      return new Date(now.getTime() - offsetMs).toISOString().split('T')[0];
-    }
-
-    function setJobDateToToday() {
-      const dateInput = document.getElementById('jobInputDate');
-      if (!dateInput) return;
-      const todayStr = getLocalTodayDateString();
-      dateInput.value = todayStr;
-      showToast(`ตั้งวันที่สำรวจเป็นวันที่จริง (${todayStr}) แล้ว`);
-    }
-
-    function toggleNewJobForm(show) {
-      const card = document.getElementById('jobFormCard');
-      if (!show) {
-        card.classList.add('hidden');
-        document.getElementById('editingJobId').value = '';
-        return;
-      }
-
-      document.getElementById('editingJobId').value = '';
-      document.getElementById('jobFormTitle').innerHTML = '<i data-lucide="file-plus-2" class="w-4 h-4 text-volt-600"></i><span>สร้างแฟ้มงานใหม่</span>';
-      document.getElementById('jobFormSubmitText').textContent = 'สร้างแฟ้มงานและเข้าสู่หน้างาน';
-
-      document.getElementById('jobInputName').value = '';
-      document.getElementById('jobInputDate').value = getLocalTodayDateString();
-
-      card.classList.remove('hidden');
-      lucide.createIcons();
-      setTimeout(() => document.getElementById('jobInputName').focus(), 50);
-    }
-
-    function openEditJobForm(projectId) {
-      const proj = projectsStore.projects.find(p => p.id === projectId);
-      if (!proj) return;
-
-      document.getElementById('editingJobId').value = proj.id;
-      document.getElementById('jobFormTitle').innerHTML = '<i data-lucide="edit-3" class="w-4 h-4 text-volt-600"></i><span>แก้ไขข้อมูลแฟ้มงาน</span>';
-      document.getElementById('jobFormSubmitText').textContent = 'บันทึกการแก้ไข';
-
-      document.getElementById('jobInputName').value = proj.projectName || '';
-      document.getElementById('jobInputDate').value = proj.surveyDate || getLocalTodayDateString();
-
-      document.getElementById('jobFormCard').classList.remove('hidden');
-      lucide.createIcons();
-    }
-
-    function saveJobForm() {
-      const name = document.getElementById('jobInputName').value.trim();
-      if (!name) {
-        showToast('กรุณากรอกชื่องาน / ชื่อโครงการ', 'error');
-        document.getElementById('jobInputName').focus();
-        return;
-      }
-
-      const editingId = document.getElementById('editingJobId').value;
-      const surveyDate = document.getElementById('jobInputDate').value;
-
-      if (editingId) {
-        const target = projectsStore.projects.find(p => p.id === editingId);
-        if (target) {
-          target.projectName = name;
-          target.surveyDate = surveyDate;
-          target.updatedAt = Date.now();
-
-          if (target.id === appState.id) {
-            appState.projectName = name;
-            appState.surveyDate = surveyDate;
-            renderAll();
-          }
-          persistProjectsStore();
-          renderSavedJobsList();
-          toggleNewJobForm(false);
-          showToast(`อัปเดตข้อมูลงาน "${name}" เรียบร้อย`);
-        }
-      } else {
-        const newProjId = 'proj_' + Date.now();
-        const newProject = {
-          id: newProjId,
-          ownerId: currentUser ? currentUser.id : 'user_poramet',
-          projectName: name,
-          workOrder: '',
-          location: '',
-          surveyor: currentUser ? currentUser.name : '',
-          surveyDate: surveyDate || new Date().toISOString().split('T')[0],
-          wireSize: '',
-          updatedAt: Date.now(),
-          poles: [],
-          spans: []
-        };
-
-        projectsStore.projects.unshift(newProject);
-        projectsStore.activeProjectId = newProjId;
-        appState = JSON.parse(JSON.stringify(newProject));
-        selectedPoleId = null;
-        editablePoleId = null;
-
-        persistProjectsStore();
-        renderAll();
-        toggleNewJobForm(false);
-        enterWorkspace();
-        showToast(`สร้างแฟ้มงาน "${name}" เรียบร้อย พร้อมปักหมุดเสา`);
-      }
-    }
-
-    function switchProject(projectId) {
-      saveToLocalStorage();
-      const target = projectsStore.projects.find(p => p.id === projectId);
-      if (!target) return;
-
-      projectsStore.activeProjectId = target.id;
-      appState = JSON.parse(JSON.stringify(target));
-      selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
-      editablePoleId = null;
-
-      persistProjectsStore();
-      renderAll();
-      enterWorkspace();
-      showToast(`เปิดแฟ้มงาน "${appState.projectName}" แล้ว`);
-    }
-
-    function confirmDeleteProject(projectId) {
-      const target = projectsStore.projects.find(p => p.id === projectId);
-      if (!target) return;
-
-      openConfirmDialog(
-        'ลบแฟ้มงาน',
-        `ต้องการลบแฟ้มงาน "${target.projectName}" และข้อมูลเสาทั้งหมดในแฟ้มนี้หรือไม่?`,
-        () => {
-          projectsStore.projects = projectsStore.projects.filter(p => p.id !== projectId);
-
-          const remainingUserProjects = getUserProjects();
-          if (remainingUserProjects.length === 0) {
-            const fallbackProj = {
-              id: 'proj_' + Date.now(),
-              ownerId: currentUser ? currentUser.id : 'user_poramet',
-              projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
-              workOrder: '',
-              location: '',
-              surveyor: currentUser ? currentUser.name : '',
-              surveyDate: new Date().toISOString().split('T')[0],
-              wireSize: '',
-              updatedAt: Date.now(),
-              poles: [],
-              spans: []
-            };
-            projectsStore.activeProjectId = fallbackProj.id;
-            appState = JSON.parse(JSON.stringify(fallbackProj));
-            hasEnteredWorkspace = false;
-          } else if (projectId === appState.id) {
-            const nextProj = remainingUserProjects[0];
-            projectsStore.activeProjectId = nextProj.id;
-            appState = JSON.parse(JSON.stringify(nextProj));
-            hasEnteredWorkspace = false;
-          }
-
-          selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
-          editablePoleId = null;
-          persistProjectsStore();
-          renderAll();
-          renderSavedJobsList();
-          const closeBtn = document.getElementById('btnCloseProjectModal');
-          if (!hasEnteredWorkspace && closeBtn) {
-            closeBtn.classList.add('hidden');
-            closeBtn.classList.remove('flex');
-          }
-          showToast(`ลบแฟ้มงาน "${target.projectName}" เรียบร้อย`);
-        }
-      );
-    }
-
-    function renderSavedJobsList() {
-      const container = document.getElementById('savedJobsListContainer');
-      const userProjects = getUserProjects();
-      document.getElementById('savedJobsCount').textContent = userProjects.length;
-
-      if (userProjects.length === 0) {
-        container.innerHTML = `
-          <div class="bg-white rounded-3xl p-8 text-center border-2 border-dashed border-slate-300 space-y-3">
-            <div class="w-14 h-14 bg-amber-100 text-volt-600 rounded-2xl flex items-center justify-center mx-auto">
-              <i data-lucide="folder-plus" class="w-7 h-7"></i>
-            </div>
-            <div class="font-display font-bold text-base text-navy-900">ยังไม่มีแฟ้มงานของ${currentUser ? ' ' + escapeHtml(currentUser.name) : ''}</div>
-            <p class="text-xs text-slate-500 max-w-sm mx-auto">กดปุ่ม <strong>"+ เพิ่มงานใหม่"</strong> ด้านบนเพื่อสร้างแฟ้มงานปักเสาไฟฟ้าของคุณ</p>
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = userProjects.map(proj => {
-        const isCurrent = hasEnteredWorkspace && proj.id === appState.id;
-        const poleCount = Array.isArray(proj.poles) ? proj.poles.length : 0;
-        const totalDist = Array.isArray(proj.spans)
-          ? proj.spans.reduce((sum, s) => sum + (s.manualDistance !== null ? s.manualDistance : s.gpsDistance), 0)
-          : 0;
-        const updatedText = proj.updatedAt
-          ? new Date(proj.updatedAt).toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })
-          : '';
-
-        return `
-          <div class="bg-white p-4 rounded-2xl border-2 ${isCurrent ? 'border-volt-500 bg-amber-50/30 shadow-md' : 'border-slate-200 hover:border-navy-900/40 shadow-sm'} transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="min-w-0 flex-1 cursor-pointer" onclick="switchProject('${proj.id}')">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="w-8 h-8 rounded-xl ${isCurrent ? 'bg-volt-500 text-navy-950' : 'bg-navy-900 text-volt-400'} flex items-center justify-center shrink-0">
-                  <i data-lucide="folder" class="w-4 h-4"></i>
-                </span>
-                <span class="font-display font-bold text-sm sm:text-base text-navy-900 truncate">${escapeHtml(proj.projectName || 'ไม่มีชื่องาน')}</span>
-                ${isCurrent ? '<span class="bg-volt-500 text-navy-950 text-[10px] font-display font-bold px-2 py-0.5 rounded-full">กำลังเปิดอยู่</span>' : ''}
-                ${proj.workOrder ? `<span class="bg-navy-900 text-volt-300 text-[10px] font-display font-semibold px-2 py-0.5 rounded-md">${escapeHtml(proj.workOrder)}</span>` : ''}
-              </div>
-
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1.5">
-                <span class="font-semibold text-navy-900 flex items-center gap-1">
-                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-volt-600"></i>
-                  ${poleCount} ต้น
-                </span>
-                <span class="font-semibold text-emerald-700 flex items-center gap-1">
-                  <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
-                  ${totalDist.toFixed(1)} ม.
-                </span>
-                ${proj.location ? `<span class="truncate max-w-[200px]">📍 ${escapeHtml(proj.location)}</span>` : ''}
-                ${proj.surveyor ? `<span>👷 ${escapeHtml(proj.surveyor)}</span>` : ''}
-              </div>
-
-              <div class="text-[11px] text-slate-400 mt-1">
-                ${proj.surveyDate ? `วันที่สำรวจ: ${proj.surveyDate} • ` : ''}อัปเดตล่าสุด: ${updatedText}
-              </div>
-            </div>
-
-            <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-              <button type="button" onclick="event.stopPropagation(); openEditJobForm('${proj.id}')" 
-                class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition" title="แก้ไขรายละเอียดงาน">
-                <i data-lucide="edit-3" class="w-4 h-4 pointer-events-none"></i>
-              </button>
-              <button type="button" onclick="event.stopPropagation(); confirmDeleteProject('${proj.id}')" 
-                class="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 transition" title="ลบแฟ้มงานนี้">
-                <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
-              </button>
-              <button type="button" onclick="event.stopPropagation(); switchProject('${proj.id}')" 
-                class="px-3.5 py-2 rounded-xl ${isCurrent ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-navy-900 hover:bg-navy-800'} text-white font-display font-bold text-xs shadow flex items-center gap-1.5">
-                <i data-lucide="folder-open" class="w-3.5 h-3.5 text-volt-400 pointer-events-none"></i>
-                <span>${isCurrent ? 'เข้าทำงานต่อ' : 'เปิดแฟ้มงาน'}</span>
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-      lucide.createIcons();
-    }
-
-    function persistProjectsStore() {
-      try {
-        localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projectsStore));
-      } catch (e) {
-        console.error('Failed to save projects store', e);
-      }
-    }
-
-    function saveToLocalStorage() {
-      try {
-        appState.updatedAt = Date.now();
-        if (!appState.id) appState.id = 'proj_' + Date.now();
-        if (!appState.ownerId && currentUser) appState.ownerId = currentUser.id;
-        projectsStore.activeProjectId = appState.id;
-
-        const idx = projectsStore.projects.findIndex(p => p.id === appState.id);
-        const snapshot = JSON.parse(JSON.stringify(appState));
-        if (idx >= 0) {
-          projectsStore.projects[idx] = snapshot;
-        } else {
-          projectsStore.projects.unshift(snapshot);
-        }
-        persistProjectsStore();
-      } catch (e) {
-        console.error('Failed to save state', e);
-      }
-    }
-
-    function loadFromLocalStorage() {
-      try {
-        const rawMulti = localStorage.getItem(PROJECTS_STORAGE_KEY);
-        if (rawMulti) {
-          const parsedMulti = JSON.parse(rawMulti);
-          if (parsedMulti && Array.isArray(parsedMulti.projects) && parsedMulti.projects.length > 0) {
-            projectsStore = parsedMulti;
-            projectsStore.projects.forEach(p => {
-              if (!p.ownerId) p.ownerId = 'user_poramet';
-            });
-            const active = projectsStore.projects.find(p => p.id === projectsStore.activeProjectId) || projectsStore.projects[0];
-            appState = normalizeProjectObject(active);
-            selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
-            return;
-          }
-        }
-
-        const rawLegacy = localStorage.getItem(STORAGE_KEY);
-        if (rawLegacy) {
-          const parsed = JSON.parse(rawLegacy);
-          if (parsed && Array.isArray(parsed.poles)) {
-            const migrated = normalizeProjectObject(parsed);
-            projectsStore = {
-              activeProjectId: migrated.id,
-              projects: [migrated]
-            };
-            appState = JSON.parse(JSON.stringify(migrated));
-            selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
-            persistProjectsStore();
-            return;
-          }
-        }
-
-        const defaultProj = normalizeProjectObject(appState);
-        projectsStore = {
-          activeProjectId: defaultProj.id,
-          projects: [defaultProj]
-        };
-        appState = JSON.parse(JSON.stringify(defaultProj));
-      } catch (e) {
-        console.error('Failed to load state', e);
-      }
-    }
-
-    function normalizeProjectObject(obj) {
-      const legacySpanWithWire = Array.isArray(obj.spans) ? obj.spans.find(s => s.wireSize) : null;
-      return {
-        id: obj.id || ('proj_' + Date.now()),
-        ownerId: obj.ownerId || 'user_poramet',
-        projectName: obj.projectName || 'โครงการปักเสาขยายเขตไฟฟ้า',
-        workOrder: obj.workOrder || '',
-        location: obj.location || '',
-        surveyor: obj.surveyor || '',
-        surveyDate: obj.surveyDate || new Date().toISOString().split('T')[0],
-        wireSize: obj.wireSize || (legacySpanWithWire ? legacySpanWithWire.wireSize : ''),
-        updatedAt: obj.updatedAt || Date.now(),
-        poles: Array.isArray(obj.poles)
-          ? obj.poles.map(p => ({
-              ...p,
-              rotation: Number(p.rotation) || 0,
-              accessories: Array.isArray(p.accessories)
-                ? p.accessories
-                : (p.accessory && p.accessory !== 'ไม่มี' ? [p.accessory] : [])
-            }))
-          : [],
-        spans: Array.isArray(obj.spans)
-          ? obj.spans.map(s => ({
-              id: s.id,
-              fromPoleId: s.fromPoleId,
-              toPoleId: s.toPoleId,
-              gpsDistance: s.gpsDistance,
-              manualDistance: s.manualDistance !== undefined ? s.manualDistance : null
-            }))
-          : []
-      };
-    }
-
-    function confirmClearProject() {
-      openConfirmDialog(
-        'ล้างข้อมูลโครงการทั้งหมด',
-        'ข้อมูลหมุดเสาและช่วงสายทั้งหมดในโครงการนี้จะถูกลบถาวร ยืนยันหรือไม่?',
-        () => {
-          appState.poles = [];
-          appState.spans = [];
-          selectedPoleId = null;
-          editablePoleId = null;
-          saveToLocalStorage();
-          renderAll();
-          showToast('ล้างข้อมูลโครงการทั้งหมดเรียบร้อย');
-        }
-      );
-    }
-
-    function copyPoleCoords() {
-      const pole = getSelectedPole();
-      if (!pole) return;
-      const text = `${pole.lat.toFixed(7)}, ${pole.lng.toFixed(7)}`;
-      const tempInput = document.createElement('input');
-      tempInput.value = text;
-      document.body.appendChild(tempInput);
-      tempInput.select();
-      document.execCommand('copy');
-      document.body.removeChild(tempInput);
-      showToast(`คัดลอกพิกัด ${text} แล้ว`);
-    }
-
-    function showToast(message, type = 'info') {
+    function showToast(message, type = 'success') {
       const container = document.getElementById('toastContainer');
+      if (!container) return;
+
       const toast = document.createElement('div');
-      const bgClass = type === 'error' ? 'bg-red-600 text-white' : 'bg-navy-900 text-white border border-volt-400/50';
-      toast.className = `${bgClass} px-4 py-2.5 rounded-2xl shadow-xl font-display font-semibold text-xs sm:text-sm flex items-center gap-2 transition-all duration-200`;
-      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      const bgClass = type === 'error'
+        ? 'bg-red-600 text-white border-red-400'
+        : 'bg-navy-900/95 text-white border-volt-400/60';
+      const iconName = type === 'error' ? 'alert-circle' : 'check-circle-2';
+      const iconColor = type === 'error' ? 'text-white' : 'text-volt-400';
+
+      toast.className = `${bgClass} backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-xl border text-xs sm:text-sm font-display font-semibold flex items-center gap-2 transition-all duration-300 opacity-0 -translate-y-2 max-w-[90vw]`;
+      toast.innerHTML = `
+        <i data-lucide="${iconName}" class="w-4 h-4 ${iconColor} shrink-0"></i>
+        <span>${escapeHtml(message)}</span>
+      `;
       container.appendChild(toast);
+      lucide.createIcons();
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('opacity-0', '-translate-y-2');
+      });
 
       setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(-8px)';
-        setTimeout(() => toast.remove(), 220);
+        toast.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => toast.remove(), 300);
       }, 2800);
     }
 
-    let confirmCallback = null;
     function openConfirmDialog(title, message, onConfirm) {
       document.getElementById('confirmTitle').textContent = title;
       document.getElementById('confirmMessage').textContent = message;
       confirmCallback = onConfirm;
-      const dialog = document.getElementById('confirmDialog');
-      dialog.classList.remove('hidden');
-      lucide.createIcons();
       const okBtn = document.getElementById('confirmOkBtn');
-      okBtn.onclick = function () {
+      okBtn.onclick = () => {
         const cb = confirmCallback;
         closeConfirmDialog();
         if (typeof cb === 'function') cb();
       };
+      document.getElementById('confirmDialog').classList.remove('hidden');
+      lucide.createIcons();
     }
 
     function closeConfirmDialog() {
-      document.getElementById('confirmDialog').classList.add('hidden');
       confirmCallback = null;
+      document.getElementById('confirmDialog').classList.add('hidden');
     }
 
     function downloadFile(content, filename, mimeType) {
@@ -3333,7 +3301,8 @@
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function escapeXml(str) {
@@ -3344,6 +3313,37 @@
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&apos;');
     }
+
+    // =========================================================================
+    // 9. BOOTSTRAP ON WINDOW LOAD
+    // =========================================================================
+    window.onload = function () {
+      loadUsersList();
+      loadFromLocalStorage();
+      renderUserProfilesList();
+      initMap();
+      renderAll();
+
+      const projectNameInput = document.getElementById('projectNameInput');
+      if (projectNameInput) {
+        projectNameInput.addEventListener('change', (e) => {
+          const val = e.target.value.trim();
+          if (val) {
+            appState.projectName = val;
+            saveToLocalStorage();
+            showToast(`บันทึกชื่องาน "${val}" แล้ว`);
+          }
+        });
+        projectNameInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.target.blur();
+          }
+        });
+      }
+
+      lucide.createIcons();
+    };
   </script>
 </body>
 </html>
