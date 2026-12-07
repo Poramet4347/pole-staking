@@ -1245,6 +1245,11 @@
     let gpsAccuracyCircle = null;
     let gpsWatchId = null;
     let gpsFastPollTimer = null;
+    let gpsAnimFrameId = null;
+    let gpsVisualCurrent = null;
+    let gpsVisualTarget = null;
+    let wakeLockSentinel = null;
+    let iosOrientationGranted = false;
     let lastKnownGps = null;
     let lastGpsHeading = null;
     let isGpsFollowMe = true;
@@ -1467,9 +1472,46 @@
       const badge = document.getElementById('loggedInUserBadge');
       if (badge) badge.textContent = currentUser.name;
 
+      // Request iOS Safari Compass/Orientation permission & Screen Wake Lock on user gesture
+      requestIosSensorsAndWakeLock();
+
       document.getElementById('loginScreen').classList.add('hidden');
       openProjectManagerModal(false, false);
       showToast(`เข้าสู่แฟ้มงานของ ${currentUser.name}`);
+    }
+
+    function openProjectManagerModal(openCreateForm = false, openEditCurrent = false) {
+      if (!currentUser) return;
+      renderSavedJobsList();
+
+      const closeBtn = document.getElementById('btnCloseProjectModal');
+      if (closeBtn) {
+        if (hasEnteredWorkspace) {
+          closeBtn.classList.remove('hidden');
+          closeBtn.classList.add('flex');
+        } else {
+          closeBtn.classList.add('hidden');
+          closeBtn.classList.remove('flex');
+        }
+      }
+
+      if (openEditCurrent && appState && appState.id) {
+        openEditJobForm(appState.id);
+      } else if (openCreateForm) {
+        toggleNewJobForm(true);
+      } else {
+        toggleNewJobForm(false);
+      }
+
+      document.getElementById('projectManagerModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeProjectManagerModal() {
+      document.getElementById('projectManagerModal').classList.add('hidden');
+      if (!hasEnteredWorkspace) {
+        enterWorkspace();
+      }
     }
 
     function logoutUser() {
@@ -1521,38 +1563,168 @@
     }
 
     // =========================================================================
-    // 2.5 MULTI-PROJECT FOLDER MANAGER (CREATE, EDIT, SWITCH, DELETE JOBS)
+    // 3. GEOLOCATION & ULTRA-FAST REAL-TIME GPS TRACKING (iOS / iPadOS READY)
     // =========================================================================
-    function openProjectManagerModal(openCreateForm = false, editCurrentJob = false) {
-      renderSavedJobsList();
-      const closeBtn = document.getElementById('btnCloseProjectModal');
-      if (closeBtn) {
-        if (hasEnteredWorkspace && projectsStore.projects.some(p => p.id === appState.id)) {
-          closeBtn.classList.remove('hidden');
-          closeBtn.classList.add('flex');
-        } else {
-          closeBtn.classList.add('hidden');
-          closeBtn.classList.remove('flex');
-        }
-      }
-
-      if (editCurrentJob) {
-        openEditJobForm(appState.id);
-      } else if (openCreateForm) {
-        toggleNewJobForm(true);
+    function requestIosSensorsAndWakeLock() {
+      // 1. iOS 13+ requires explicit user-gesture permission for compass heading
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function' && !iosOrientationGranted) {
+        DeviceOrientationEvent.requestPermission()
+          .then(state => {
+            if (state === 'granted') {
+              iosOrientationGranted = true;
+              attachCompassListeners();
+            }
+          })
+          .catch(() => {});
       } else {
-        toggleNewJobForm(false);
+        attachCompassListeners();
       }
 
-      document.getElementById('projectManagerModal').classList.remove('hidden');
-      lucide.createIcons();
+      // 2. Keep iPhone/iPad screen awake while walking in the field so GPS never sleeps
+      if ('wakeLock' in navigator && !wakeLockSentinel) {
+        navigator.wakeLock.request('screen')
+          .then(sentinel => {
+            wakeLockSentinel = sentinel;
+            sentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+          })
+          .catch(() => {});
+      }
     }
 
-    function closeProjectManagerModal() {
-      document.getElementById('projectManagerModal').classList.add('hidden');
-      if (hasEnteredWorkspace) {
-        document.getElementById('workspaceContainer').classList.remove('hidden');
-        if (map) setTimeout(() => map.invalidateSize(), 80);
+    let compassListenerAttached = false;
+    function attachCompassListeners() {
+      if (compassListenerAttached || !window.DeviceOrientationEvent) return;
+      compassListenerAttached = true;
+
+      const handleOrientation = (e) => {
+        let compassDeg = null;
+        if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+          // True north heading on iPhone & iPad Safari
+          compassDeg = e.webkitCompassHeading;
+        } else if (e.alpha !== null) {
+          compassDeg = (360 - e.alpha) % 360;
+        }
+        if (compassDeg !== null) {
+          lastGpsHeading = compassDeg;
+          if (gpsMarker) {
+            const dotEl = gpsMarker.getElement()?.querySelector('.gps-dot');
+            if (dotEl) {
+              dotEl.style.transform = `rotate(${Math.round(compassDeg)}deg)`;
+            }
+          }
+        }
+      };
+
+      window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+      window.addEventListener('deviceorientationabsolute', handleOrientation, { passive: true });
+    }
+
+    function startSmoothGpsRenderLoop() {
+      if (gpsAnimFrameId !== null) return;
+      const step = () => {
+        if (gpsVisualTarget && gpsVisualCurrent && gpsMarker && map) {
+          // Smooth 60fps interpolation so marker glides continuously as you walk
+          const factor = 0.35;
+          const dLat = gpsVisualTarget.lat - gpsVisualCurrent.lat;
+          const dLng = gpsVisualTarget.lng - gpsVisualCurrent.lng;
+
+          if (Math.abs(dLat) > 1e-9 || Math.abs(dLng) > 1e-9) {
+            gpsVisualCurrent.lat += dLat * factor;
+            gpsVisualCurrent.lng += dLng * factor;
+            gpsMarker.setLatLng([gpsVisualCurrent.lat, gpsVisualCurrent.lng]);
+            if (gpsAccuracyCircle) {
+              gpsAccuracyCircle.setLatLng([gpsVisualCurrent.lat, gpsVisualCurrent.lng]);
+            }
+            if (isGpsFollowMe && hasEnteredWorkspace) {
+              // Instant camera lock without Leaflet animation queue lag
+              map.panTo([gpsVisualCurrent.lat, gpsVisualCurrent.lng], { animate: false });
+            }
+          }
+        }
+        gpsAnimFrameId = requestAnimationFrame(step);
+      };
+      gpsAnimFrameId = requestAnimationFrame(step);
+    }
+
+    function handleIncomingGpsPosition(pos) {
+      const { latitude, longitude, accuracy, heading, speed } = pos.coords;
+      const now = Date.now();
+
+      let computedHeading = lastGpsHeading;
+      if (typeof heading === 'number' && !isNaN(heading) && (typeof speed !== 'number' || speed > 0.3)) {
+        computedHeading = heading;
+      } else if (lastKnownGps) {
+        const movedDist = calculateHaversineDistance(lastKnownGps.lat, lastKnownGps.lng, latitude, longitude);
+        if (movedDist >= 0.5 && computedHeading === null) {
+          computedHeading = calculateBearing(lastKnownGps.lat, lastKnownGps.lng, latitude, longitude);
+        }
+      }
+      lastGpsHeading = computedHeading;
+      lastKnownGps = { lat: latitude, lng: longitude, accuracy, heading: computedHeading, timestamp: now };
+
+      updateGpsVisuals(latitude, longitude, accuracy, computedHeading);
+
+      if (!hasCenteredOnGpsOnce && appState.poles.length === 0 && map) {
+        hasCenteredOnGpsOnce = true;
+        map.setView([latitude, longitude], 19);
+      } else if (isGpsFollowMe && hasEnteredWorkspace && map && !gpsVisualCurrent) {
+        map.panTo([latitude, longitude], { animate: false });
+      }
+    }
+
+    function startContinuousGpsTracking() {
+      if (!navigator.geolocation) return;
+      if (gpsWatchId !== null) return;
+
+      updateGpsFollowButtonUI();
+      attachCompassListeners();
+      startSmoothGpsRenderLoop();
+
+      // Primary continuous hardware GPS stream (CoreLocation on iPhone/iPad)
+      gpsWatchId = navigator.geolocation.watchPosition(
+        handleIncomingGpsPosition,
+        (err) => {
+          console.warn('GPS tracking warning:', err.message);
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 4000 }
+      );
+
+      // High-frequency booster poll (450ms) when actively walking in workspace
+      if (gpsFastPollTimer === null) {
+        gpsFastPollTimer = setInterval(() => {
+          if (!hasEnteredWorkspace) return;
+          navigator.geolocation.getCurrentPosition(
+            handleIncomingGpsPosition,
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 2500 }
+          );
+        }, 450);
+      }
+
+      // Re-acquire wake lock & fresh GPS immediately when switching back to Safari
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          requestIosSensorsAndWakeLock();
+          navigator.geolocation.getCurrentPosition(
+            handleIncomingGpsPosition,
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 3000 }
+          );
+        }
+      });
+    }
+
+    function setGpsFollowMode(enabled, announce = true) {
+      isGpsFollowMe = enabled;
+      updateGpsFollowButtonUI();
+      if (enabled) {
+        requestIosSensorsAndWakeLock();
+        if (lastKnownGps && map) {
+          map.setView([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { animate: true, duration: 0.25 });
+        }
+      }
+      if (announce) {
+        showToast(enabled ? 'เปิดโหมดล็อกกล้องตามตัวแบบเรียลไทม์' : 'ปิดโหมดล็อกกล้อง (หมุดยังขยับตามตัวตลอดเวลา)');
       }
     }
 
@@ -1816,85 +1988,6 @@
       }
     }
 
-    // =========================================================================
-    // 3. GEOLOCATION & HIGH-FREQUENCY REAL-TIME GPS TRACKING
-    // =========================================================================
-    function handleIncomingGpsPosition(pos) {
-      const { latitude, longitude, accuracy, heading } = pos.coords;
-      const now = Date.now();
-
-      let computedHeading = (typeof heading === 'number' && !isNaN(heading)) ? heading : lastGpsHeading;
-      if (lastKnownGps) {
-        const movedDist = calculateHaversineDistance(lastKnownGps.lat, lastKnownGps.lng, latitude, longitude);
-        if (movedDist >= 0.8 && (typeof heading !== 'number' || isNaN(heading))) {
-          computedHeading = calculateBearing(lastKnownGps.lat, lastKnownGps.lng, latitude, longitude);
-        }
-      }
-      lastGpsHeading = computedHeading;
-      lastKnownGps = { lat: latitude, lng: longitude, accuracy, heading: computedHeading, timestamp: now };
-
-      updateGpsVisuals(latitude, longitude, accuracy, computedHeading);
-
-      if (!hasCenteredOnGpsOnce && appState.poles.length === 0 && map) {
-        hasCenteredOnGpsOnce = true;
-        map.setView([latitude, longitude], 19);
-      } else if (isGpsFollowMe && hasEnteredWorkspace && map) {
-        map.setView([latitude, longitude], map.getZoom(), { animate: true, duration: 0.2, easeLinearity: 1 });
-      }
-    }
-
-    function startContinuousGpsTracking() {
-      if (!navigator.geolocation) return;
-      if (gpsWatchId !== null) return;
-
-      updateGpsFollowButtonUI();
-
-      gpsWatchId = navigator.geolocation.watchPosition(
-        handleIncomingGpsPosition,
-        (err) => {
-          console.warn('GPS tracking warning:', err.message);
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 }
-      );
-
-      if (gpsFastPollTimer === null) {
-        gpsFastPollTimer = setInterval(() => {
-          if (!hasEnteredWorkspace && appState.poles.length > 0) return;
-          navigator.geolocation.getCurrentPosition(
-            handleIncomingGpsPosition,
-            () => {},
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 3000 }
-          );
-        }, 800);
-      }
-
-      if (window.DeviceOrientationEvent) {
-        window.addEventListener('deviceorientation', (e) => {
-          let compassDeg = null;
-          if (typeof e.webkitCompassHeading === 'number') {
-            compassDeg = e.webkitCompassHeading;
-          } else if (e.alpha !== null) {
-            compassDeg = (360 - e.alpha) % 360;
-          }
-          if (compassDeg !== null && lastKnownGps) {
-            lastGpsHeading = compassDeg;
-            updateGpsVisuals(lastKnownGps.lat, lastKnownGps.lng, lastKnownGps.accuracy, compassDeg);
-          }
-        }, { passive: true });
-      }
-    }
-
-    function setGpsFollowMode(enabled, announce = true) {
-      isGpsFollowMe = enabled;
-      updateGpsFollowButtonUI();
-      if (enabled && lastKnownGps && map) {
-        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.3 });
-      }
-      if (announce) {
-        showToast(enabled ? 'เปิดโหมดเลื่อนแผนที่ตามตำแหน่งตัวฉันตลอดเวลา' : 'ปิดโหมดล็อกกล้องตามตัว (หมุดยังขยับตาม GPS ต่อเนื่อง)');
-      }
-    }
-
     function updateGpsFollowButtonUI() {
       const btn = document.getElementById('btnGpsTrack');
       const icon = document.getElementById('gpsIcon');
@@ -1937,9 +2030,14 @@
         badge.classList.remove('hidden');
       }
 
+      gpsVisualTarget = { lat, lng };
+      if (!gpsVisualCurrent) {
+        gpsVisualCurrent = { lat, lng };
+      }
+
       const hasHeading = typeof heading === 'number' && !isNaN(heading);
       const rotStyle = hasHeading ? `transform: rotate(${Math.round(heading)}deg);` : '';
-      const coneHtml = hasHeading ? `<div class="gps-heading-cone"></div>` : '';
+      const coneHtml = `<div class="gps-heading-cone" style="${hasHeading ? '' : 'opacity:0.45;'}"></div>`;
       const markerHtml = `<div class="gps-dot" style="${rotStyle}">${coneHtml}</div>`;
 
       if (!gpsMarker) {
@@ -1958,12 +2056,13 @@
           weight: 1
         }).addTo(map);
       } else {
-        gpsMarker.setLatLng([lat, lng]);
         const el = gpsMarker.getElement();
         if (el) {
-          el.innerHTML = markerHtml;
+          const dotEl = el.querySelector('.gps-dot');
+          if (dotEl && hasHeading) {
+            dotEl.style.transform = `rotate(${Math.round(heading)}deg)`;
+          }
         }
-        gpsAccuracyCircle.setLatLng([lat, lng]);
         gpsAccuracyCircle.setRadius(accuracy);
       }
     }
