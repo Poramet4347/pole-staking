@@ -355,16 +355,17 @@
     </div>
 
     <!-- Map Area -->
-    <main class="relative flex-1 h-full w-full">
+    <main class="relative h-[70%] md:h-full w-full md:w-[70%] shrink-0">
       <div id="map"></div>
 
       <!-- Floating Map Controls (Right Side) -->
       <div class="absolute right-3 top-20 sm:top-24 z-20 flex flex-col gap-2">
-        <button id="btnGpsTrack" onclick="toggleGpsTracking()" 
-          class="w-12 h-12 bg-white hover:bg-slate-50 active:scale-95 text-navy-900 rounded-2xl shadow-lg border border-slate-200 flex items-center justify-center transition relative"
-          title="ระบุตำแหน่ง GPS ปัจจุบัน">
-          <i id="gpsIcon" data-lucide="crosshair" class="w-6 h-6 text-blue-600"></i>
-          <span id="gpsPulseDot" class="hidden absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-blue-600 rounded-full animate-ping"></span>
+        <button id="btnGpsTrack" onclick="toggleGpsFollowMode()" 
+          class="w-12 h-12 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-2xl shadow-lg border-2 border-white flex flex-col items-center justify-center transition relative ring-2 ring-blue-400"
+          title="เปิด/ปิด โหมดเลื่อนแผนที่ตามตำแหน่งตัวฉันอัตโนมัติ">
+          <i id="gpsIcon" data-lucide="navigation" class="w-5 h-5 text-white fill-current"></i>
+          <span id="gpsFollowLabel" class="text-[9px] font-display font-bold leading-none mt-0.5 text-white">ตามตัว</span>
+          <span id="gpsPulseDot" class="absolute top-1 right-1 w-2 h-2 bg-emerald-300 rounded-full animate-ping"></span>
         </button>
 
         <button onclick="fitAllPoles()" 
@@ -373,16 +374,23 @@
           <i data-lucide="maximize-2" class="w-5 h-5 text-slate-700"></i>
         </button>
 
+        <button id="btnQuickPinGps" onclick="pinAtCurrentGps()" 
+          class="w-12 h-12 bg-navy-900 hover:bg-navy-800 active:scale-95 text-volt-400 rounded-2xl shadow-lg border-2 border-volt-400 flex flex-col items-center justify-center transition"
+          title="ปักเสาตามหมุดตำแหน่ง GPS ที่ยืนอยู่ ณ ปัจจุบัน">
+          <i data-lucide="locate-fixed" class="w-5 h-5 stroke-[2.5]"></i>
+          <span class="text-[9px] font-display font-bold leading-none mt-0.5 text-white">จุดที่ยืน</span>
+        </button>
+
         <button id="btnTapPinMode" onclick="toggleTapPinMode()" 
           class="w-12 h-12 bg-volt-500 hover:bg-volt-400 active:scale-95 text-navy-950 rounded-2xl shadow-lg border-2 border-navy-900 flex flex-col items-center justify-center transition"
-          title="โหมดแตะแผนที่เพื่อปักเสา">
+          title="เปิด/ปิด โหมดแตะแผนที่เพื่อปักเสา">
           <i data-lucide="map-pin-plus" class="w-5 h-5 stroke-[2.5]"></i>
-          <span class="text-[9px] font-display font-bold leading-none mt-0.5">ปักเสา</span>
+          <span class="text-[9px] font-display font-bold leading-none mt-0.5">แตะปัก</span>
         </button>
       </div>
 
       <!-- Floating Primary Field Action Bar -->
-      <div id="floatingGpsAction" class="absolute bottom-24 md:bottom-6 left-3 right-3 md:left-6 md:right-auto z-20 flex flex-wrap items-center gap-2 pointer-events-none">
+      <div id="floatingGpsAction" class="absolute bottom-3 md:bottom-6 left-3 right-3 md:left-6 md:right-auto z-20 flex flex-wrap items-center gap-2 pointer-events-none">
         <button onclick="pinAtCurrentGps()" 
           class="pointer-events-auto bg-navy-900 hover:bg-navy-800 active:scale-95 text-white font-display font-bold text-sm px-4 py-3 rounded-2xl shadow-xl border-2 border-volt-400 flex items-center gap-2 transition">
           <span class="bg-volt-500 text-navy-950 p-1 rounded-lg">
@@ -402,7 +410,7 @@
 
     <!-- Collapsible Control Panel -->
     <aside id="controlDrawer" 
-      class="drawer-transition fixed md:static bottom-0 left-0 right-0 z-30 bg-white md:w-[400px] lg:w-[430px] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col max-h-[82vh] md:max-h-full">
+      class="drawer-transition relative z-30 bg-white w-full h-[30%] md:w-[30%] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col">
       
       <!-- Drag / Collapse Handle Bar (Mobile) -->
       <div onclick="toggleDrawer()" class="md:hidden w-full pt-2.5 pb-1.5 px-4 flex flex-col items-center cursor-pointer bg-slate-50 rounded-t-3xl border-b border-slate-200">
@@ -653,28 +661,32 @@
                 </div>
               </div>
               <div class="flex items-center gap-2 pt-1">
-                <button onclick="movePoleToCurrentGps()" class="flex-1 bg-white/15 hover:bg-white/25 text-white font-display font-semibold text-xs py-2 px-2.5 rounded-xl flex items-center justify-center gap-1.5 transition">
-                  <i data-lucide="locate-fixed" class="w-3.5 h-3.5 text-volt-400"></i>
-                  อัปเดตพิกัดเป็น GPS ปัจจุบัน
+                <button type="button" onclick="movePoleToCurrentGps()"
+                  class="flex-1 py-2 px-3 rounded-xl bg-volt-500 hover:bg-volt-400 text-navy-950 font-display font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                  <span>อัปเดตเป็นจุด GPS ฉัน</span>
                 </button>
-                <button onclick="copyPoleCoords()" class="bg-white/15 hover:bg-white/25 text-white p-2 rounded-xl transition" title="คัดลอกพิกัด">
-                  <i data-lucide="copy" class="w-4 h-4"></i>
-                </button>
-              </div>
-              <div class="flex items-center gap-2 pt-2 border-t border-white/10">
-                <button onclick="startBranchFromSelectedPole()" 
-                  class="flex-1 py-2 px-2.5 rounded-xl bg-blue-600/30 hover:bg-blue-600/50 text-blue-200 border border-blue-400/30 font-display font-semibold text-xs flex items-center justify-center gap-1.5 transition"
-                  title="แยกแนวสาย (Tap-off) ออกจากเสาต้นนี้">
-                  <i data-lucide="git-branch" class="w-3.5 h-3.5"></i>
-                  <span>แยกสาย (Tap-off)</span>
-                </button>
-                <button onclick="deleteSelectedPole()" 
-                  class="px-3 py-2 rounded-xl bg-red-600/30 hover:bg-red-600/50 text-red-200 border border-red-400/30 font-display font-semibold text-xs flex items-center justify-center gap-1 transition"
-                  title="ลบเสาต้นนี้">
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                  <span>ลบเสา</span>
+                <button type="button" onclick="copyPoleCoords()"
+                  class="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-display font-semibold text-xs flex items-center justify-center gap-1 transition"
+                  title="คัดลอกพิกัด">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                  <span>คัดลอก</span>
                 </button>
               </div>
+            </div>
+
+            <!-- Branch & Delete Pole Actions -->
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" onclick="startBranchFromSelectedPole()"
+                class="py-2.5 px-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-display font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition">
+                <i data-lucide="git-branch" class="w-4 h-4"></i>
+                <span>แยกสาย (Tap-off)</span>
+              </button>
+              <button type="button" onclick="deleteSelectedPole()"
+                class="py-2.5 px-3 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-display font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                <span>ลบเสาต้นนี้</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1020,7 +1032,7 @@
           </button>
         </div>
 
-        <div id="jobFormCard" class="hidden bg-white p-4 sm:p-6 rounded-3xl border-2 border-volt-500 shadow-xl space-y-4">
+        <div id="jobFormCard" class="hidden bg-white p-4 sm:p-6 rounded-3xl border-2 border-volt-500 shadow-xl space-y-4 overflow-hidden">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3">
             <h4 id="jobFormTitle" class="font-display font-bold text-navy-900 text-base flex items-center gap-2">
               <i data-lucide="file-plus-2" class="w-5 h-5 text-volt-600"></i>
@@ -1033,19 +1045,28 @@
 
           <input type="hidden" id="editingJobId" value="" />
 
-          <div class="space-y-3">
+          <div class="space-y-3 min-w-0">
             <div>
               <label class="block text-xs font-display font-bold text-slate-700 mb-1">
                 ชื่องาน / ชื่อโครงการ <span class="text-red-500">*</span>
               </label>
               <input id="jobInputName" type="text" placeholder="เช่น งานขยายเขตระบบจำหน่าย บ้านควนลัง ซอย 5"
-                class="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-display font-bold text-sm text-navy-900 focus:outline-none focus:border-volt-500 focus:bg-white" />
+                class="w-full min-w-0 px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl font-display font-bold text-sm text-navy-900 focus:outline-none focus:border-volt-500 focus:bg-white" />
             </div>
 
             <div>
-              <label class="block text-xs font-display font-semibold text-slate-700 mb-1">วันที่สำรวจ</label>
-              <input id="jobInputDate" type="date"
-                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:border-volt-500 focus:bg-white" />
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label for="jobInputDate" class="text-xs font-display font-semibold text-slate-700">วันที่สำรวจ</label>
+                <button type="button" onclick="setJobDateToToday()"
+                  class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-volt-400 text-navy-900 font-display font-bold text-[11px] border border-amber-300 flex items-center gap-1 transition shrink-0">
+                  <i data-lucide="calendar-check" class="w-3 h-3 text-volt-700"></i>
+                  <span>ตามวันที่จริง</span>
+                </button>
+              </div>
+              <div class="flex items-center w-full max-w-full min-w-0 overflow-hidden rounded-xl bg-slate-50 border border-slate-300 focus-within:border-volt-500 focus-within:bg-white">
+                <input id="jobInputDate" type="date"
+                  class="w-0 flex-1 min-w-0 box-border px-3 py-2 bg-transparent text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none" />
+              </div>
             </div>
           </div>
 
@@ -1207,6 +1228,8 @@
     let gpsAccuracyCircle = null;
     let gpsWatchId = null;
     let lastKnownGps = null;
+    let isGpsFollowMe = true;
+    let hasCenteredOnGpsOnce = false;
 
     // =========================================================================
     // 2. INITIALIZATION & LOGIN / PROJECT FLOW
@@ -1479,67 +1502,94 @@
       poleMarkersLayer = L.layerGroup().addTo(map);
 
       map.on('click', handleMapClick);
+      map.on('dragstart', () => {
+        if (isGpsFollowMe) {
+          setGpsFollowMode(false, false);
+        }
+      });
+
+      startContinuousGpsTracking();
 
       if (appState.poles.length > 0) {
         fitAllPoles();
-      } else {
-        locateOnceSilently();
       }
     }
 
     // =========================================================================
-    // 3. GEOLOCATION & GPS TRACKING
+    // 3. GEOLOCATION & REAL-TIME CONTINUOUS GPS TRACKING
     // =========================================================================
-    function locateOnceSilently() {
+    function startContinuousGpsTracking() {
       if (!navigator.geolocation) return;
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const { latitude, longitude, accuracy } = pos.coords;
-          lastKnownGps = { lat: latitude, lng: longitude, accuracy };
-          updateGpsVisuals(latitude, longitude, accuracy);
-          if (appState.poles.length === 0) {
-            map.setView([latitude, longitude], 18);
-          }
-        },
-        () => {},
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
-    }
+      if (gpsWatchId !== null) return;
 
-    function toggleGpsTracking() {
-      if (!navigator.geolocation) {
-        showToast('เบราว์เซอร์นี้ไม่รองรับ GPS', 'error');
-        return;
-      }
-
-      if (gpsWatchId !== null) {
-        navigator.geolocation.clearWatch(gpsWatchId);
-        gpsWatchId = null;
-        document.getElementById('gpsPulseDot').classList.add('hidden');
-        document.getElementById('btnGpsTrack').classList.remove('ring-2', 'ring-blue-500');
-        showToast('ปิดการติดตามตำแหน่ง GPS ต่อเนื่อง');
-        return;
-      }
-
-      showToast('กำลังค้นหาสัญญาณดาวเทียม GPS...');
-      document.getElementById('gpsPulseDot').classList.remove('hidden');
-      document.getElementById('btnGpsTrack').classList.add('ring-2', 'ring-blue-500');
+      updateGpsFollowButtonUI();
 
       gpsWatchId = navigator.geolocation.watchPosition(
         (pos) => {
           const { latitude, longitude, accuracy } = pos.coords;
-          const isFirstFix = !lastKnownGps;
           lastKnownGps = { lat: latitude, lng: longitude, accuracy };
           updateGpsVisuals(latitude, longitude, accuracy);
-          if (isFirstFix) {
-            map.flyTo([latitude, longitude], 19, { duration: 0.8 });
+
+          if (!hasCenteredOnGpsOnce && appState.poles.length === 0) {
+            hasCenteredOnGpsOnce = true;
+            map.setView([latitude, longitude], 19);
+          } else if (isGpsFollowMe && hasEnteredWorkspace) {
+            map.panTo([latitude, longitude], { animate: true, duration: 0.5 });
           }
         },
         (err) => {
-          showToast('ไม่สามารถระบุตำแหน่ง GPS ได้: ' + err.message, 'error');
+          console.warn('GPS tracking warning:', err.message);
         },
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
       );
+    }
+
+    function setGpsFollowMode(enabled, announce = true) {
+      isGpsFollowMe = enabled;
+      updateGpsFollowButtonUI();
+      if (enabled && lastKnownGps && map) {
+        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.6 });
+      }
+      if (announce) {
+        showToast(enabled ? 'เปิดโหมดเลื่อนแผนที่ตามตำแหน่งตัวฉันตลอดเวลา' : 'ปิดโหมดล็อกกล้องตามตัว (หมุดยังขยับตาม GPS ต่อเนื่อง)');
+      }
+    }
+
+    function updateGpsFollowButtonUI() {
+      const btn = document.getElementById('btnGpsTrack');
+      const icon = document.getElementById('gpsIcon');
+      const label = document.getElementById('gpsFollowLabel');
+      const pulse = document.getElementById('gpsPulseDot');
+      if (!btn) return;
+
+      if (isGpsFollowMe) {
+        btn.className = 'w-12 h-12 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-2xl shadow-lg border-2 border-white flex flex-col items-center justify-center transition relative ring-2 ring-blue-400';
+        if (icon) icon.className = 'w-5 h-5 text-white fill-current';
+        if (label) {
+          label.textContent = 'ตามตัว';
+          label.className = 'text-[9px] font-display font-bold leading-none mt-0.5 text-white';
+        }
+        if (pulse) pulse.classList.remove('hidden');
+      } else {
+        btn.className = 'w-12 h-12 bg-white hover:bg-slate-50 active:scale-95 text-navy-900 rounded-2xl shadow-lg border border-slate-200 flex flex-col items-center justify-center transition relative';
+        if (icon) icon.className = 'w-5 h-5 text-blue-600';
+        if (label) {
+          label.textContent = 'อิสระ';
+          label.className = 'text-[9px] font-display font-bold leading-none mt-0.5 text-slate-600';
+        }
+        if (pulse) pulse.classList.add('hidden');
+      }
+    }
+
+    function toggleGpsFollowMode() {
+      if (!navigator.geolocation) {
+        showToast('เบราว์เซอร์นี้ไม่รองรับ GPS', 'error');
+        return;
+      }
+      if (gpsWatchId === null) {
+        startContinuousGpsTracking();
+      }
+      setGpsFollowMode(!isGpsFollowMe, true);
     }
 
     function updateGpsVisuals(lat, lng, accuracy) {
@@ -1575,25 +1625,27 @@
         return;
       }
 
-      if (lastKnownGps && lastKnownGps.accuracy <= 30) {
-        addPole(lastKnownGps.lat, lastKnownGps.lng, `GPS ±${Math.round(lastKnownGps.accuracy)}ม.`);
-        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 18));
+      if (lastKnownGps && lastKnownGps.accuracy <= 25) {
+        const pole = addPole(lastKnownGps.lat, lastKnownGps.lng, `GPS จุดที่ยืน (±${Math.round(lastKnownGps.accuracy)}ม.)`);
+        map.flyTo([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { duration: 0.6 });
+        showToast(`ปักเสาตามจุดที่ยืนปัจจุบัน (${pole.code}) ความแม่นยำ ±${Math.round(lastKnownGps.accuracy)} ม.`);
         return;
       }
 
-      showToast('กำลังจับพิกัด GPS ปัจจุบัน...');
+      showToast('กำลังจับพิกัด GPS ณ จุดที่ยืนปัจจุบัน...');
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const { latitude, longitude, accuracy } = pos.coords;
           lastKnownGps = { lat: latitude, lng: longitude, accuracy };
           updateGpsVisuals(latitude, longitude, accuracy);
-          addPole(latitude, longitude, `GPS ±${Math.round(accuracy)}ม.`);
-          map.flyTo([latitude, longitude], 19);
+          const pole = addPole(latitude, longitude, `GPS จุดที่ยืน (±${Math.round(accuracy)}ม.)`);
+          map.flyTo([latitude, longitude], 19, { duration: 0.6 });
+          showToast(`ปักเสาตามจุดที่ยืนปัจจุบัน (${pole.code}) ความแม่นยำ ±${Math.round(accuracy)} ม.`);
         },
         () => {
           showToast('ดึงพิกัด GPS ไม่สำเร็จ กรุณาเปิด Location หรือแตะปักบนแผนที่', 'error');
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     }
 
@@ -2740,14 +2792,24 @@
     function toggleDrawer() {
       if (window.innerWidth >= 768) return;
       isDrawerExpanded = !isDrawerExpanded;
-      const body = document.getElementById('drawerBody');
+      const mainMap = document.querySelector('#workspaceContainer > main');
+      const drawer = document.getElementById('controlDrawer');
       const chevron = document.getElementById('drawerChevron');
       if (isDrawerExpanded) {
-        body.classList.remove('hidden');
+        mainMap.classList.remove('h-[92%]');
+        mainMap.classList.add('h-[70%]');
+        drawer.classList.remove('h-[8%]');
+        drawer.classList.add('h-[30%]');
         chevron.setAttribute('data-lucide', 'chevron-down');
       } else {
-        body.classList.add('hidden');
+        mainMap.classList.remove('h-[70%]');
+        mainMap.classList.add('h-[92%]');
+        drawer.classList.remove('h-[30%]');
+        drawer.classList.add('h-[8%]');
         chevron.setAttribute('data-lucide', 'chevron-up');
+      }
+      if (map) {
+        setTimeout(() => map.invalidateSize(), 300);
       }
       lucide.createIcons();
     }
@@ -2786,7 +2848,7 @@
 
       if (openCreateForm) {
         toggleNewJobForm(true);
-      } else if (openEditCurrent) {
+      } else if (openEditCurrent && appState && appState.id) {
         openEditJobForm(appState.id);
       } else {
         toggleNewJobForm(false);
@@ -2794,9 +2856,18 @@
       lucide.createIcons();
     }
 
-    function closeProjectManagerModal() {
-      if (!hasEnteredWorkspace) return;
-      document.getElementById('projectManagerModal').classList.add('hidden');
+    function getLocalTodayDateString() {
+      const now = new Date();
+      const offsetMs = now.getTimezoneOffset() * 60000;
+      return new Date(now.getTime() - offsetMs).toISOString().split('T')[0];
+    }
+
+    function setJobDateToToday() {
+      const dateInput = document.getElementById('jobInputDate');
+      if (!dateInput) return;
+      const todayStr = getLocalTodayDateString();
+      dateInput.value = todayStr;
+      showToast(`ตั้งวันที่สำรวจเป็นวันที่จริง (${todayStr}) แล้ว`);
     }
 
     function toggleNewJobForm(show) {
@@ -2812,7 +2883,7 @@
       document.getElementById('jobFormSubmitText').textContent = 'สร้างแฟ้มงานและเข้าสู่หน้างาน';
 
       document.getElementById('jobInputName').value = '';
-      document.getElementById('jobInputDate').value = new Date().toISOString().split('T')[0];
+      document.getElementById('jobInputDate').value = getLocalTodayDateString();
 
       card.classList.remove('hidden');
       lucide.createIcons();
@@ -2828,7 +2899,7 @@
       document.getElementById('jobFormSubmitText').textContent = 'บันทึกการแก้ไข';
 
       document.getElementById('jobInputName').value = proj.projectName || '';
-      document.getElementById('jobInputDate').value = proj.surveyDate || new Date().toISOString().split('T')[0];
+      document.getElementById('jobInputDate').value = proj.surveyDate || getLocalTodayDateString();
 
       document.getElementById('jobFormCard').classList.remove('hidden');
       lucide.createIcons();
