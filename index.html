@@ -299,7 +299,7 @@
               <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
               <strong id="headerPoleCount">0</strong> ต้น
             </span>
-            <span class="text-slate-500">|</span>
+            <span class="text-slate-500">•</span>
             <span class="flex items-center gap-1 text-emerald-400 shrink-0">
               <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
               <strong id="headerTotalDist">0.0</strong> ม.
@@ -308,31 +308,14 @@
         </div>
       </div>
 
-      <!-- Top Right Quick Action Buttons -->
+      <!-- Top Right Actions -->
       <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
-        <!-- Save Job & Return to Folders Home Button -->
+        <!-- Save & Return to Folders Button -->
         <button onclick="saveAndReturnToFolders()" 
-          class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-display font-bold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-lg border border-emerald-400/50 flex items-center gap-1.5 transition"
-          title="บันทึกข้อมูลงานนี้และกลับไปหน้าสร้างแฟ้มงาน">
-          <i data-lucide="save" class="w-4 h-4 stroke-[2.5]"></i>
+          class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-display font-bold text-xs sm:text-sm px-3 sm:px-3.5 py-2.5 rounded-2xl shadow-lg border border-emerald-400/50 flex items-center gap-1.5 transition"
+          title="บันทึกข้อมูลงานและกลับสู่หน้าแฟ้มงาน">
+          <i data-lucide="save" class="w-4 h-4"></i>
           <span>บันทึกงาน</span>
-        </button>
-
-        <!-- Back to Folders Home Button -->
-        <button onclick="openProjectManagerModal()" 
-          class="bg-white/95 hover:bg-slate-100 active:scale-95 text-navy-900 font-display font-bold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200 flex items-center gap-1.5 transition"
-          title="กลับหน้าหลักเพื่อเลือกแฟ้มงานหรือเพิ่มงานใหม่">
-          <i data-lucide="folders" class="w-4 h-4 text-volt-600 stroke-[2.3]"></i>
-          <span class="hidden md:inline">แฟ้มงานทั้งหมด</span>
-          <span class="md:hidden">แฟ้มงาน</span>
-        </button>
-
-        <!-- Map Layer Toggle -->
-        <button id="btnToggleLayer" onclick="toggleMapLayer()" 
-          class="bg-white/95 hover:bg-slate-100 active:scale-95 text-navy-900 font-display font-semibold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-lg border border-slate-200 flex items-center gap-1.5 transition"
-          title="สลับแผนที่ดาวเทียม / แผนที่ถนน">
-          <i data-lucide="layers" class="w-4 h-4 text-volt-600"></i>
-          <span id="layerLabel" class="hidden sm:inline">ดาวเทียม</span>
         </button>
 
         <!-- Summary & Export Modal Trigger -->
@@ -346,7 +329,7 @@
     </header>
 
     <!-- Mode Banner -->
-    <div id="modeBanner" class="hidden absolute top-20 left-1/2 -translate-x-1/2 z-30 bg-volt-500 text-navy-950 font-display font-bold text-xs sm:text-sm px-4 py-2 rounded-full shadow-xl border-2 border-navy-900 flex items-center gap-2 whitespace-nowrap animate-bounce">
+    <div id="modeBanner" class="hidden absolute top-28 left-1/2 -translate-x-1/2 z-30 bg-volt-500 text-navy-950 font-display font-bold text-xs sm:text-sm px-4 py-2 rounded-full shadow-xl border-2 border-navy-900 flex items-center gap-2 whitespace-nowrap animate-bounce">
       <i data-lucide="compass" class="w-4 h-4"></i>
       <span id="modeBannerText">แตะบนแผนที่เพื่อกำหนดทิศทางเสาต้นถัดไป</span>
       <button onclick="cancelMapPickMode()" class="ml-1 bg-navy-900 text-white rounded-full p-0.5 hover:bg-navy-800">
@@ -357,6 +340,25 @@
     <!-- Map Area -->
     <main class="relative h-[70%] md:h-full w-full md:w-[70%] shrink-0">
       <div id="map"></div>
+
+      <!-- Quick One-Tap Map Layer Switcher (Easy-to-reach Top-Left Bar below Header) -->
+      <div class="absolute left-3 top-[74px] sm:top-[82px] z-20 bg-white/95 backdrop-blur-md p-1 rounded-2xl shadow-lg border border-slate-200 flex items-center gap-1">
+        <button type="button" onclick="setMapLayer('satellite')" id="layerOpt-satellite"
+          class="px-2.5 py-1.5 rounded-xl text-xs font-display font-bold flex items-center gap-1 bg-navy-900 text-volt-400 shadow-sm transition">
+          <i data-lucide="satellite" class="w-3.5 h-3.5"></i>
+          <span>ดาวเทียม</span>
+        </button>
+        <button type="button" onclick="setMapLayer('hybrid')" id="layerOpt-hybrid"
+          class="px-2.5 py-1.5 rounded-xl text-xs font-display font-semibold flex items-center gap-1 text-slate-700 hover:bg-slate-100 transition">
+          <i data-lucide="map-pinned" class="w-3.5 h-3.5 text-blue-600"></i>
+          <span>ผสม</span>
+        </button>
+        <button type="button" onclick="setMapLayer('street')" id="layerOpt-street"
+          class="px-2.5 py-1.5 rounded-xl text-xs font-display font-semibold flex items-center gap-1 text-slate-700 hover:bg-slate-100 transition">
+          <i data-lucide="map" class="w-3.5 h-3.5 text-emerald-600"></i>
+          <span>ถนน</span>
+        </button>
+      </div>
 
       <!-- Floating Map Controls (Right Side) -->
       <div class="absolute right-3 top-20 sm:top-24 z-20 flex flex-col gap-2">
@@ -1221,6 +1223,7 @@
     let map = null;
     let streetLayer = null;
     let satelliteLayer = null;
+    let hybridLabelsLayer = null;
     let currentLayerType = 'satellite';
     let poleMarkersLayer = null;
     let spanLinesLayer = null;
@@ -1481,26 +1484,33 @@
       map = L.map('map', {
         center: defaultCoords,
         zoom: 17,
+        maxZoom: 22,
         zoomControl: false
       });
 
-      L.control.zoom({ position: 'topleft' }).addTo(map);
-
       streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 21,
+        maxNativeZoom: 19,
+        maxZoom: 22,
         attribution: '© OpenStreetMap'
       });
 
       satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 21,
+        maxNativeZoom: 18,
+        maxZoom: 22,
         attribution: '© Esri Satellite'
       });
 
+      hybridLabelsLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxNativeZoom: 18,
+        maxZoom: 22,
+        attribution: '© Esri Labels'
+      });
+
       satelliteLayer.addTo(map);
+      updateLayerMenuUI();
 
       spanLinesLayer = L.layerGroup().addTo(map);
       poleMarkersLayer = L.layerGroup().addTo(map);
-
       map.on('click', handleMapClick);
       map.on('dragstart', () => {
         if (isGpsFollowMe) {
@@ -2157,7 +2167,7 @@
     }
 
     function renderMapElements() {
-      if (!map) return;
+      if (!map || !poleMarkersLayer || !spanLinesLayer) return;
       poleMarkersLayer.clearLayers();
       spanLinesLayer.clearLayers();
 
@@ -2748,18 +2758,42 @@
     // =========================================================================
     // 8. UI HELPERS (DRAWER, TABS, LAYERS, DIALOGS, STORAGE)
     // =========================================================================
-    function toggleMapLayer() {
-      if (currentLayerType === 'satellite') {
-        map.removeLayer(satelliteLayer);
+    function setMapLayer(type) {
+      if (!map) return;
+      if (map.hasLayer(satelliteLayer)) map.removeLayer(satelliteLayer);
+      if (map.hasLayer(hybridLabelsLayer)) map.removeLayer(hybridLabelsLayer);
+      if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer);
+
+      if (type === 'street') {
         streetLayer.addTo(map);
-        currentLayerType = 'street';
-        document.getElementById('layerLabel').textContent = 'แผนที่ถนน';
-      } else {
-        map.removeLayer(streetLayer);
+      } else if (type === 'hybrid') {
         satelliteLayer.addTo(map);
-        currentLayerType = 'satellite';
-        document.getElementById('layerLabel').textContent = 'ดาวเทียม';
+        hybridLabelsLayer.addTo(map);
+      } else {
+        type = 'satellite';
+        satelliteLayer.addTo(map);
       }
+
+      currentLayerType = type;
+      updateLayerMenuUI();
+    }
+
+    function updateLayerMenuUI() {
+      ['satellite', 'hybrid', 'street'].forEach(t => {
+        const btn = document.getElementById(`layerOpt-${t}`);
+        if (!btn) return;
+        if (t === currentLayerType) {
+          btn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-display font-bold flex items-center gap-1 bg-navy-900 text-volt-400 shadow-sm transition';
+        } else {
+          btn.className = 'px-2.5 py-1.5 rounded-xl text-xs font-display font-semibold flex items-center gap-1 text-slate-700 hover:bg-slate-100 transition';
+        }
+      });
+    }
+
+    function toggleMapLayer() {
+      const order = ['satellite', 'hybrid', 'street'];
+      const next = order[(order.indexOf(currentLayerType) + 1) % order.length];
+      setMapLayer(next);
     }
 
     function fitAllPoles() {
