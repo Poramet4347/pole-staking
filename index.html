@@ -1244,7 +1244,7 @@
     let gpsMarker = null;
     let gpsAccuracyCircle = null;
     let gpsWatchId = null;
-    let gpsFastPollTimer = null;
+    let gpsLastUpdateTime = 0;
     let gpsAnimFrameId = null;
     let gpsVisualCurrent = null;
     let gpsVisualTarget = null;
@@ -1474,6 +1474,7 @@
 
       // Request iOS Safari Compass/Orientation permission & Screen Wake Lock on user gesture
       requestIosSensorsAndWakeLock();
+      restartGpsTracking(true);
 
       document.getElementById('loginScreen').classList.add('hidden');
       openProjectManagerModal(false, false);
@@ -1531,6 +1532,7 @@
       hasEnteredWorkspace = true;
       document.getElementById('projectManagerModal').classList.add('hidden');
       document.getElementById('workspaceContainer').classList.remove('hidden');
+      restartGpsTracking(false);
       renderAll();
       if (map) {
         setTimeout(() => {
@@ -1649,6 +1651,7 @@
     function handleIncomingGpsPosition(pos) {
       const { latitude, longitude, accuracy, heading, speed } = pos.coords;
       const now = Date.now();
+      gpsLastUpdateTime = now;
 
       let computedHeading = lastGpsHeading;
       if (typeof heading === 'number' && !isNaN(heading) && (typeof speed !== 'number' || speed > 0.3)) {
@@ -1672,46 +1675,58 @@
       }
     }
 
-    function startContinuousGpsTracking() {
+    function restartGpsTracking(forceFresh = false) {
       if (!navigator.geolocation) return;
-      if (gpsWatchId !== null) return;
+
+      // Clear stalled watcher on iOS Safari and restart cleanly inside user gesture
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+      }
 
       updateGpsFollowButtonUI();
       attachCompassListeners();
       startSmoothGpsRenderLoop();
 
-      // Primary continuous hardware GPS stream (CoreLocation on iPhone/iPad)
+      if (forceFresh) {
+        navigator.geolocation.getCurrentPosition(
+          handleIncomingGpsPosition,
+          (err) => {
+            if (err.code === 1) {
+              showToast('กรุณาอนุญาตการเข้าถึงตำแหน่ง (Location) ใน Safari', 'error');
+            }
+          },
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+        );
+      }
+
+      // Dedicated continuous CoreLocation stream for iPhone & iPad (no competing getCurrentPosition intervals)
       gpsWatchId = navigator.geolocation.watchPosition(
         handleIncomingGpsPosition,
         (err) => {
-          console.warn('GPS tracking warning:', err.message);
+          console.warn('GPS watch warning:', err.message);
+          if (err.code === 1) {
+            showToast('ไม่ได้รับสิทธิ์ GPS กรุณาเปิด Location Services สำหรับ Safari', 'error');
+          }
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 4000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
+    }
 
-      // High-frequency booster poll (450ms) when actively walking in workspace
-      if (gpsFastPollTimer === null) {
-        gpsFastPollTimer = setInterval(() => {
-          if (!hasEnteredWorkspace) return;
-          navigator.geolocation.getCurrentPosition(
-            handleIncomingGpsPosition,
-            () => {},
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 2500 }
-          );
-        }, 450);
+    let visibilityHooked = false;
+    function startContinuousGpsTracking() {
+      if (!navigator.geolocation) return;
+      restartGpsTracking(false);
+
+      if (!visibilityHooked) {
+        visibilityHooked = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            requestIosSensorsAndWakeLock();
+            restartGpsTracking(true);
+          }
+        });
       }
-
-      // Re-acquire wake lock & fresh GPS immediately when switching back to Safari
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          requestIosSensorsAndWakeLock();
-          navigator.geolocation.getCurrentPosition(
-            handleIncomingGpsPosition,
-            () => {},
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 3000 }
-          );
-        }
-      });
     }
 
     function setGpsFollowMode(enabled, announce = true) {
@@ -1719,6 +1734,7 @@
       updateGpsFollowButtonUI();
       if (enabled) {
         requestIosSensorsAndWakeLock();
+        restartGpsTracking(true);
         if (lastKnownGps && map) {
           map.setView([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { animate: true, duration: 0.25 });
         }
