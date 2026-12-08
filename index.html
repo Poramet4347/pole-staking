@@ -350,8 +350,8 @@
       </button>
     </div>
 
-    <!-- Map Area (65%) -->
-    <main class="relative h-[65%] md:h-full w-full md:w-[65%] shrink-0">
+    <!-- Map Area (60%) -->
+    <main class="relative h-[60%] md:h-full w-full md:w-[60%] shrink-0">
       <div id="map"></div>
 
       <!-- Quick One-Tap Map Layer Switcher (Easy-to-reach Top-Left Bar below Header) -->
@@ -389,13 +389,6 @@
           <i data-lucide="maximize-2" class="w-5 h-5 text-slate-700"></i>
         </button>
 
-        <button id="btnQuickPinGps" onclick="pinAtCurrentGps()" 
-          class="w-12 h-12 bg-navy-900 hover:bg-navy-800 active:scale-95 text-volt-400 rounded-2xl shadow-lg border-2 border-volt-400 flex flex-col items-center justify-center transition"
-          title="ปักเสาตามหมุดตำแหน่ง GPS ที่ยืนอยู่ ณ ปัจจุบัน">
-          <i data-lucide="locate-fixed" class="w-5 h-5 stroke-[2.5]"></i>
-          <span class="text-[9px] font-display font-bold leading-none mt-0.5 text-white">จุดที่ยืน</span>
-        </button>
-
         <button id="btnTapPinMode" onclick="toggleTapPinMode()" 
           class="w-12 h-12 bg-volt-500 hover:bg-volt-400 active:scale-95 text-navy-950 rounded-2xl shadow-lg border-2 border-navy-900 flex flex-col items-center justify-center transition"
           title="เปิด/ปิด โหมดแตะแผนที่เพื่อปักเสา">
@@ -417,9 +410,9 @@
       </div>
     </main>
 
-    <!-- Collapsible Control Panel (35%) -->
+    <!-- Collapsible Control Panel (40%) -->
     <aside id="controlDrawer" 
-      class="drawer-transition relative z-30 bg-white w-full h-[35%] md:w-[35%] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col">
+      class="drawer-transition relative z-30 bg-white w-full h-[40%] md:w-[40%] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col">
       
       <!-- Drag / Collapse Handle Bar (Mobile) -->
       <div onclick="toggleDrawer()" class="md:hidden w-full pt-2.5 pb-1.5 px-4 flex flex-col items-center cursor-pointer bg-slate-50 rounded-t-3xl border-b border-slate-200">
@@ -1207,6 +1200,30 @@
     </div>
   </div>
 
+  <!-- Security PIN Verification Dialog (PIN: 514848) -->
+  <div id="pinAuthDialog" class="hidden fixed inset-0 z-[75] bg-navy-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-xs w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-amber-100 text-volt-600 flex items-center justify-center shrink-0">
+          <i data-lucide="key-round" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h4 id="pinAuthTitle" class="font-display font-bold text-base text-navy-900">กรุณาใส่รหัสผ่าน</h4>
+          <p id="pinAuthMessage" class="text-xs text-slate-600 mt-0.5">ใส่รหัสผ่านเพื่อดำเนินการต่อ</p>
+        </div>
+      </div>
+      <div>
+        <input id="pinAuthInput" type="password" inputmode="numeric" maxlength="10" placeholder="••••••"
+          class="w-full px-4 py-3 bg-slate-50 border-2 border-navy-900 rounded-2xl font-mono font-bold text-center text-xl tracking-[0.35em] text-navy-900 focus:outline-none focus:border-volt-500 focus:bg-white" />
+        <p id="pinAuthErrorText" class="hidden text-xs text-red-600 font-display font-semibold mt-1.5 text-center">รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่</p>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closePinAuthDialog()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-display font-semibold text-xs">ยกเลิก</button>
+        <button type="button" onclick="submitPinAuthDialog()" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-display font-bold text-xs shadow">ยืนยันรหัส</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     // =========================================================================
     // 1. STATE MANAGEMENT & MULTI-PROJECT LOCAL STORAGE PERSISTENCE
@@ -1214,6 +1231,7 @@
     const STORAGE_KEY = 'pole_staking_project_v1';
     const PROJECTS_STORAGE_KEY = 'pole_staking_projects_v2';
     const USERS_STORAGE_KEY = 'pole_staking_users_v1';
+    const FOLDER_SECURITY_PIN = '514848';
 
     let usersList = [];
     let currentUser = null;
@@ -1259,6 +1277,7 @@
     let editingSpanId = null;
     let hasEnteredWorkspace = false;
     let confirmCallback = null;
+    let pinSuccessCallback = null;
 
     // Map & Layer References
     let map = null;
@@ -1903,42 +1922,48 @@
       const target = projectsStore.projects.find(p => p.id === jobId);
       if (!target) return;
 
-      openConfirmDialog(
-        'ลบแฟ้มงาน (ย้ายไปถังขยะ)',
-        `ต้องการลบแฟ้มงาน "${target.projectName}" (${target.poles.length} ต้น) หรือไม่? (สามารถกดปุ่มกู้คืนกลับมาได้ภายหลัง)`,
+      openPinAuthDialog(
+        'ยืนยันรหัสผ่านก่อนลบแฟ้มงาน',
+        `กรุณาใส่รหัสผ่านเพื่อย้ายแฟ้มงาน "${target.projectName}" ไปถังขยะ`,
         () => {
-          const deletedCopy = JSON.parse(JSON.stringify(target));
-          deletedCopy.deletedAt = Date.now();
-          if (!Array.isArray(projectsStore.deletedProjects)) {
-            projectsStore.deletedProjects = [];
-          }
-          projectsStore.deletedProjects.unshift(deletedCopy);
-          projectsStore.projects = projectsStore.projects.filter(p => p.id !== jobId);
-          saveProjectsStoreOnly();
-          if (appState.id === jobId) {
-            hasEnteredWorkspace = false;
-            const remaining = getUserProjects();
-            if (remaining.length > 0) {
-              appState = JSON.parse(JSON.stringify(remaining[0]));
-            } else {
-              appState = {
-                id: 'proj_' + Date.now(),
-                ownerId: currentUser ? currentUser.id : 'user_poramet',
-                projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
-                workOrder: '',
-                location: '',
-                surveyor: currentUser ? currentUser.name : '',
-                surveyDate: new Date().toISOString().split('T')[0],
-                wireSize: '',
-                updatedAt: Date.now(),
-                poles: [],
-                spans: []
-              };
+          openConfirmDialog(
+            'ลบแฟ้มงาน (ย้ายไปถังขยะ)',
+            `ต้องการลบแฟ้มงาน "${target.projectName}" (${target.poles.length} ต้น) หรือไม่? (สามารถกดปุ่มกู้คืนกลับมาได้ภายหลัง)`,
+            () => {
+              const deletedCopy = JSON.parse(JSON.stringify(target));
+              deletedCopy.deletedAt = Date.now();
+              if (!Array.isArray(projectsStore.deletedProjects)) {
+                projectsStore.deletedProjects = [];
+              }
+              projectsStore.deletedProjects.unshift(deletedCopy);
+              projectsStore.projects = projectsStore.projects.filter(p => p.id !== jobId);
+              saveProjectsStoreOnly();
+              if (appState.id === jobId) {
+                hasEnteredWorkspace = false;
+                const remaining = getUserProjects();
+                if (remaining.length > 0) {
+                  appState = JSON.parse(JSON.stringify(remaining[0]));
+                } else {
+                  appState = {
+                    id: 'proj_' + Date.now(),
+                    ownerId: currentUser ? currentUser.id : 'user_poramet',
+                    projectName: 'โครงการปักเสาขยายเขตไฟฟ้า',
+                    workOrder: '',
+                    location: '',
+                    surveyor: currentUser ? currentUser.name : '',
+                    surveyDate: new Date().toISOString().split('T')[0],
+                    wireSize: '',
+                    updatedAt: Date.now(),
+                    poles: [],
+                    spans: []
+                  };
+                }
+              }
+              renderSavedJobsList();
+              renderDeletedJobsList();
+              showToast(`ย้าย "${target.projectName}" ไปถังขยะแล้ว (กดกู้คืนได้ตลอดเวลา)`);
             }
-          }
-          renderSavedJobsList();
-          renderDeletedJobsList();
-          showToast(`ย้าย "${target.projectName}" ไปถังขยะแล้ว (กดกู้คืนได้ตลอดเวลา)`);
+          );
         }
       );
     }
@@ -1948,12 +1973,19 @@
       if (!panel) return;
       const shouldShow = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
       if (shouldShow) {
-        renderDeletedJobsList();
-        panel.classList.remove('hidden');
+        openPinAuthDialog(
+          'ใส่รหัสผ่านเพื่อกู้คืนงานที่ลบ',
+          'กรุณากรอกรหัสผ่านเพื่อเปิดรายการแฟ้มงานในถังขยะและกู้คืนข้อมูล',
+          () => {
+            renderDeletedJobsList();
+            panel.classList.remove('hidden');
+            lucide.createIcons();
+          }
+        );
       } else {
         panel.classList.add('hidden');
+        lucide.createIcons();
       }
-      lucide.createIcons();
     }
 
     function restoreDeletedJob(jobId) {
@@ -3485,14 +3517,14 @@
       const chevron = document.getElementById('drawerChevron');
       if (isDrawerExpanded) {
         mainMap.classList.remove('h-[92%]');
-        mainMap.classList.add('h-[65%]');
+        mainMap.classList.add('h-[60%]');
         drawer.classList.remove('h-[8%]');
-        drawer.classList.add('h-[35%]');
+        drawer.classList.add('h-[40%]');
         chevron.setAttribute('data-lucide', 'chevron-down');
       } else {
-        mainMap.classList.remove('h-[65%]');
+        mainMap.classList.remove('h-[60%]');
         mainMap.classList.add('h-[92%]');
-        drawer.classList.remove('h-[35%]');
+        drawer.classList.remove('h-[40%]');
         drawer.classList.add('h-[8%]');
         chevron.setAttribute('data-lucide', 'chevron-up');
       }
@@ -3566,6 +3598,38 @@
       document.getElementById('confirmDialog').classList.add('hidden');
     }
 
+    function openPinAuthDialog(title, message, onSuccess) {
+      document.getElementById('pinAuthTitle').textContent = title;
+      document.getElementById('pinAuthMessage').textContent = message;
+      const input = document.getElementById('pinAuthInput');
+      const errorText = document.getElementById('pinAuthErrorText');
+      input.value = '';
+      errorText.classList.add('hidden');
+      pinSuccessCallback = onSuccess;
+      document.getElementById('pinAuthDialog').classList.remove('hidden');
+      lucide.createIcons();
+      setTimeout(() => input.focus(), 60);
+    }
+
+    function closePinAuthDialog() {
+      pinSuccessCallback = null;
+      document.getElementById('pinAuthDialog').classList.add('hidden');
+    }
+
+    function submitPinAuthDialog() {
+      const input = document.getElementById('pinAuthInput');
+      const errorText = document.getElementById('pinAuthErrorText');
+      if ((input.value || '').trim() === FOLDER_SECURITY_PIN) {
+        const cb = pinSuccessCallback;
+        closePinAuthDialog();
+        if (typeof cb === 'function') cb();
+      } else {
+        errorText.classList.remove('hidden');
+        input.value = '';
+        input.focus();
+      }
+    }
+
     function downloadFile(content, filename, mimeType) {
       const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
@@ -3624,6 +3688,16 @@
           if (e.key === 'Enter') {
             e.preventDefault();
             e.target.blur();
+          }
+        });
+      }
+
+      const pinAuthInput = document.getElementById('pinAuthInput');
+      if (pinAuthInput) {
+        pinAuthInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submitPinAuthDialog();
           }
         });
       }
