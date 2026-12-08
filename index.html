@@ -1781,12 +1781,30 @@
         requestIosSensorsAndWakeLock();
         restartGpsTracking(true);
         if (lastKnownGps && map) {
+          updateGpsVisuals(lastKnownGps.lat, lastKnownGps.lng, lastKnownGps.accuracy, lastGpsHeading);
           map.setView([lastKnownGps.lat, lastKnownGps.lng], Math.max(map.getZoom(), 19), { animate: true, duration: 0.25 });
         }
+      } else {
+        hideGpsVisuals();
       }
       if (announce) {
-        showToast(enabled ? 'เปิดโหมดล็อกกล้องตามตัวแบบเรียลไทม์' : 'ปิดโหมดล็อกกล้อง (หมุดยังขยับตามตัวตลอดเวลา)');
+        showToast(enabled ? 'เปิดโหมดล็อกกล้องตามตัวและแสดงหมุดเรียลไทม์' : 'ปิดโหมดล็อกกล้องและซ่อนหมุดตำแหน่งแล้ว');
       }
+    }
+
+    function hideGpsVisuals() {
+      if (map) {
+        if (gpsMarker && map.hasLayer(gpsMarker)) {
+          map.removeLayer(gpsMarker);
+        }
+        if (gpsAccuracyCircle && map.hasLayer(gpsAccuracyCircle)) {
+          map.removeLayer(gpsAccuracyCircle);
+        }
+      }
+      gpsMarker = null;
+      gpsAccuracyCircle = null;
+      gpsVisualCurrent = null;
+      gpsVisualTarget = null;
     }
 
     function setJobDateToToday() {
@@ -2198,6 +2216,11 @@
       if (badge) {
         badge.textContent = `±${Math.round(accuracy)}ม.`;
         badge.classList.remove('hidden');
+      }
+
+      if (!isGpsFollowMe) {
+        hideGpsVisuals();
+        return;
       }
 
       gpsVisualTarget = { lat, lng };
