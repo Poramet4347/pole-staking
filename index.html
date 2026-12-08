@@ -350,8 +350,8 @@
       </button>
     </div>
 
-    <!-- Map Area (70%) -->
-    <main class="relative h-[70%] md:h-full w-full md:w-[70%] shrink-0">
+    <!-- Map Area (65%) -->
+    <main class="relative h-[65%] md:h-full w-full md:w-[65%] shrink-0">
       <div id="map"></div>
 
       <!-- Quick One-Tap Map Layer Switcher (Easy-to-reach Top-Left Bar below Header) -->
@@ -423,9 +423,9 @@
       </div>
     </main>
 
-    <!-- Collapsible Control Panel (30%) -->
+    <!-- Collapsible Control Panel (35%) -->
     <aside id="controlDrawer" 
-      class="drawer-transition relative z-30 bg-white w-full h-[30%] md:w-[30%] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col">
+      class="drawer-transition relative z-30 bg-white w-full h-[35%] md:w-[35%] md:h-full rounded-t-3xl md:rounded-none shadow-[0_-8px_30px_rgba(0,0,0,0.25)] md:shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col">
       
       <!-- Drag / Collapse Handle Bar (Mobile) -->
       <div onclick="toggleDrawer()" class="md:hidden w-full pt-2.5 pb-1.5 px-4 flex flex-col items-center cursor-pointer bg-slate-50 rounded-t-3xl border-b border-slate-200">
@@ -1285,7 +1285,7 @@
     let iosOrientationGranted = false;
     let lastKnownGps = null;
     let lastGpsHeading = null;
-    let isGpsFollowMe = true;
+    let isGpsFollowMe = false;
     let hasCenteredOnGpsOnce = false;
 
     // =========================================================================
@@ -1572,6 +1572,8 @@
 
     function enterWorkspace() {
       hasEnteredWorkspace = true;
+      isGpsFollowMe = false;
+      updateGpsFollowButtonUI();
       document.getElementById('projectManagerModal').classList.add('hidden');
       document.getElementById('workspaceContainer').classList.remove('hidden');
       restartGpsTracking(false);
@@ -1580,9 +1582,10 @@
         setTimeout(() => {
           map.invalidateSize();
           if (appState.poles.length > 0) {
-            fitAllPoles();
+            const latestPole = appState.poles[appState.poles.length - 1];
+            map.setView([latestPole.lat, latestPole.lng], 19, { animate: false });
           } else if (lastKnownGps) {
-            map.setView([lastKnownGps.lat, lastKnownGps.lng], 19);
+            map.setView([lastKnownGps.lat, lastKnownGps.lng], 19, { animate: false });
           }
         }, 80);
       }
@@ -1877,7 +1880,7 @@
       const target = projectsStore.projects.find(p => p.id === jobId);
       if (!target) return;
       appState = JSON.parse(JSON.stringify(target));
-      selectedPoleId = appState.poles.length > 0 ? appState.poles[0].id : null;
+      selectedPoleId = appState.poles.length > 0 ? appState.poles[appState.poles.length - 1].id : null;
       editablePoleId = null;
       saveToLocalStorage();
       showToast(`เปิดแฟ้มงาน "${appState.projectName}"`);
@@ -2150,7 +2153,8 @@
       startContinuousGpsTracking();
 
       if (appState.poles.length > 0) {
-        fitAllPoles();
+        const latestPole = appState.poles[appState.poles.length - 1];
+        map.setView([latestPole.lat, latestPole.lng], 19, { animate: false });
       }
     }
 
@@ -3464,14 +3468,14 @@
       const chevron = document.getElementById('drawerChevron');
       if (isDrawerExpanded) {
         mainMap.classList.remove('h-[92%]');
-        mainMap.classList.add('h-[70%]');
+        mainMap.classList.add('h-[65%]');
         drawer.classList.remove('h-[8%]');
-        drawer.classList.add('h-[30%]');
+        drawer.classList.add('h-[35%]');
         chevron.setAttribute('data-lucide', 'chevron-down');
       } else {
-        mainMap.classList.remove('h-[70%]');
+        mainMap.classList.remove('h-[65%]');
         mainMap.classList.add('h-[92%]');
-        drawer.classList.remove('h-[30%]');
+        drawer.classList.remove('h-[35%]');
         drawer.classList.add('h-[8%]');
         chevron.setAttribute('data-lucide', 'chevron-up');
       }
