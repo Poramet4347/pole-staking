@@ -1097,16 +1097,42 @@
         </div>
 
         <div class="space-y-3">
-          <div class="flex items-center justify-between px-1">
+          <div class="flex items-center justify-between px-1 flex-wrap gap-2">
             <h3 class="font-display font-bold text-sm sm:text-base text-navy-900 flex items-center gap-2">
               <i data-lucide="folders" class="w-5 h-5 text-volt-600"></i>
               <span>แฟ้มงานทั้งหมด (<span id="savedJobsCount">0</span> แฟ้ม)</span>
             </h3>
-            <label class="cursor-pointer text-xs font-display font-semibold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-1.5 transition">
-              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-              <span>นำเข้าไฟล์ JSON</span>
-              <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
-            </label>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="toggleTrashPanel()" id="btnToggleTrash"
+                class="text-xs font-display font-semibold text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 rounded-xl border border-amber-300 shadow-sm flex items-center gap-1.5 transition">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-amber-700"></i>
+                <span>กู้คืนงานที่ลบ (<span id="deletedJobsCount">0</span>)</span>
+              </button>
+              <label class="cursor-pointer text-xs font-display font-semibold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-1.5 transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>นำเข้าไฟล์ JSON</span>
+                <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Trash / Deleted Jobs Restore Box -->
+          <div id="deletedJobsPanel" class="hidden bg-amber-50/90 border-2 border-amber-300 rounded-3xl p-4 space-y-3 shadow-inner">
+            <div class="flex items-center justify-between gap-2 border-b border-amber-200 pb-2.5">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h4 class="font-display font-bold text-sm text-navy-900">รายการแฟ้มงานที่ถูกลบ (ถังขยะ)</h4>
+                  <p class="text-[11px] text-amber-900">กดปุ่ม <strong>"กู้คืนงาน"</strong> เพื่อนำแฟ้มงานกลับเข้าสู่รายการหลัก</p>
+                </div>
+              </div>
+              <button type="button" onclick="toggleTrashPanel(false)" class="text-xs font-display font-semibold text-slate-600 hover:text-navy-900 px-2.5 py-1 rounded-lg hover:bg-amber-200/50">
+                ปิด
+              </button>
+            </div>
+            <div id="deletedJobsListContainer" class="space-y-2"></div>
           </div>
 
           <div id="savedJobsListContainer" class="grid grid-cols-1 gap-3"></div>
@@ -1200,12 +1226,19 @@
 
     let projectsStore = {
       activeProjectId: null,
-      projects: []
+      projects: [],
+      deletedProjects: []
     };
 
     function getUserProjects() {
       if (!currentUser) return [];
       return projectsStore.projects.filter(p => p.ownerId === currentUser.id);
+    }
+
+    function getUserDeletedProjects() {
+      if (!currentUser) return [];
+      if (!Array.isArray(projectsStore.deletedProjects)) projectsStore.deletedProjects = [];
+      return projectsStore.deletedProjects.filter(p => p.ownerId === currentUser.id);
     }
 
     let appState = {
@@ -1291,8 +1324,15 @@
         if (rawMulti) {
           const parsed = JSON.parse(rawMulti);
           if (parsed && Array.isArray(parsed.projects)) {
-            projectsStore = parsed;
+            projectsStore = {
+              activeProjectId: parsed.activeProjectId || null,
+              projects: parsed.projects,
+              deletedProjects: Array.isArray(parsed.deletedProjects) ? parsed.deletedProjects : []
+            };
             projectsStore.projects.forEach(p => {
+              if (!p.ownerId) p.ownerId = 'user_poramet';
+            });
+            projectsStore.deletedProjects.forEach(p => {
               if (!p.ownerId) p.ownerId = 'user_poramet';
             });
             return;
@@ -1309,7 +1349,8 @@
             legacyProj.updatedAt = Date.now();
             projectsStore = {
               activeProjectId: legacyProj.id,
-              projects: [legacyProj]
+              projects: [legacyProj],
+              deletedProjects: []
             };
             saveProjectsStoreOnly();
           }
@@ -1484,6 +1525,7 @@
     function openProjectManagerModal(openCreateForm = false, openEditCurrent = false) {
       if (!currentUser) return;
       renderSavedJobsList();
+      renderDeletedJobsList();
 
       const closeBtn = document.getElementById('btnCloseProjectModal');
       if (closeBtn) {
@@ -1847,9 +1889,15 @@
       if (!target) return;
 
       openConfirmDialog(
-        'ลบแฟ้มงาน',
-        `ต้องการลบแฟ้มงาน "${target.projectName}" และข้อมูลเสาทั้งหมด (${target.poles.length} ต้น) ในแฟ้มนี้หรือไม่?`,
+        'ลบแฟ้มงาน (ย้ายไปถังขยะ)',
+        `ต้องการลบแฟ้มงาน "${target.projectName}" (${target.poles.length} ต้น) หรือไม่? (สามารถกดปุ่มกู้คืนกลับมาได้ภายหลัง)`,
         () => {
+          const deletedCopy = JSON.parse(JSON.stringify(target));
+          deletedCopy.deletedAt = Date.now();
+          if (!Array.isArray(projectsStore.deletedProjects)) {
+            projectsStore.deletedProjects = [];
+          }
+          projectsStore.deletedProjects.unshift(deletedCopy);
           projectsStore.projects = projectsStore.projects.filter(p => p.id !== jobId);
           saveProjectsStoreOnly();
           if (appState.id === jobId) {
@@ -1874,9 +1922,108 @@
             }
           }
           renderSavedJobsList();
-          showToast(`ลบแฟ้มงาน "${target.projectName}" เรียบร้อยแล้ว`);
+          renderDeletedJobsList();
+          showToast(`ย้าย "${target.projectName}" ไปถังขยะแล้ว (กดกู้คืนได้ตลอดเวลา)`);
         }
       );
+    }
+
+    function toggleTrashPanel(forceState) {
+      const panel = document.getElementById('deletedJobsPanel');
+      if (!panel) return;
+      const shouldShow = typeof forceState === 'boolean' ? forceState : panel.classList.contains('hidden');
+      if (shouldShow) {
+        renderDeletedJobsList();
+        panel.classList.remove('hidden');
+      } else {
+        panel.classList.add('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function restoreDeletedJob(jobId) {
+      if (!Array.isArray(projectsStore.deletedProjects)) return;
+      const idx = projectsStore.deletedProjects.findIndex(p => p.id === jobId);
+      if (idx === -1) return;
+
+      const restored = JSON.parse(JSON.stringify(projectsStore.deletedProjects[idx]));
+      delete restored.deletedAt;
+      restored.updatedAt = Date.now();
+
+      projectsStore.deletedProjects.splice(idx, 1);
+      projectsStore.projects.unshift(restored);
+      saveProjectsStoreOnly();
+
+      renderSavedJobsList();
+      renderDeletedJobsList();
+      showToast(`กู้คืนแฟ้มงาน "${restored.projectName}" กลับมาเรียบร้อยแล้ว`);
+    }
+
+    function permanentlyDeleteJob(jobId) {
+      if (!Array.isArray(projectsStore.deletedProjects)) return;
+      const target = projectsStore.deletedProjects.find(p => p.id === jobId);
+      if (!target) return;
+
+      openConfirmDialog(
+        'ลบแฟ้มงานถาวร',
+        `ต้องการลบแฟ้มงาน "${target.projectName}" ออกจากถังขยะอย่างถาวรหรือไม่? (จะไม่สามารถกู้คืนได้อีก)`,
+        () => {
+          projectsStore.deletedProjects = projectsStore.deletedProjects.filter(p => p.id !== jobId);
+          saveProjectsStoreOnly();
+          renderDeletedJobsList();
+          showToast(`ลบ "${target.projectName}" อย่างถาวรแล้ว`);
+        }
+      );
+    }
+
+    function renderDeletedJobsList() {
+      const container = document.getElementById('deletedJobsListContainer');
+      const countEl = document.getElementById('deletedJobsCount');
+      const deletedJobs = getUserDeletedProjects().sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+
+      if (countEl) countEl.textContent = deletedJobs.length;
+      if (!container) return;
+
+      if (deletedJobs.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white/80 rounded-2xl p-4 text-center border border-amber-200 text-xs text-slate-500">
+            ไม่มีแฟ้มงานที่ถูกลบในถังขยะ
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = deletedJobs.map(job => {
+        const poleCount = Array.isArray(job.poles) ? job.poles.length : 0;
+        const deletedTime = job.deletedAt
+          ? new Date(job.deletedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })
+          : '-';
+
+        return `
+          <div class="bg-white p-3.5 rounded-2xl border border-amber-200 shadow-sm flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="font-display font-bold text-sm text-navy-900 truncate">${escapeHtml(job.projectName)}</div>
+              <div class="flex items-center gap-2.5 text-xs text-slate-500 mt-0.5 flex-wrap">
+                <span>เสา ${poleCount} ต้น</span>
+                <span>•</span>
+                <span>ลบเมื่อ ${escapeHtml(deletedTime)}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="restoreDeletedJob('${job.id}')"
+                class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-display font-bold text-xs flex items-center gap-1.5 shadow-sm transition">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>กู้คืนงาน</span>
+              </button>
+              <button type="button" onclick="permanentlyDeleteJob('${job.id}')"
+                class="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition" title="ลบถาวร">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
     }
 
     function renderSavedJobsList() {
@@ -1889,12 +2036,12 @@
 
       if (userJobs.length === 0) {
         container.innerHTML = `
-          <div class="bg-white rounded-3xl p-8 text-center border-2 border-dashed border-slate-300 space-y-2">
-            <div class="w-12 h-12 rounded-2xl bg-amber-100 text-volt-600 flex items-center justify-center mx-auto">
-              <i data-lucide="folder-open" class="w-6 h-6"></i>
+          <div class="bg-white rounded-3xl p-8 text-center border-2 border-dashed border-slate-300 space-y-3">
+            <div class="w-14 h-14 bg-amber-100 text-volt-600 rounded-2xl flex items-center justify-center mx-auto">
+              <i data-lucide="folder-open" class="w-7 h-7"></i>
             </div>
-            <h4 class="font-display font-bold text-navy-900 text-sm">ยังไม่มีแฟ้มงานในรายชื่อนี้</h4>
-            <p class="text-xs text-slate-500">กดปุ่ม <strong>"+ เพิ่มงานใหม่"</strong> ด้านบนเพื่อสร้างแฟ้มงานแรกของคุณ</p>
+            <h4 class="font-display font-bold text-navy-900 text-base">ยังไม่มีแฟ้มงานในรายชื่อนี้</h4>
+            <p class="text-xs text-slate-500 max-w-sm mx-auto">กดปุ่ม <strong>"+ เพิ่มงานใหม่"</strong> ด้านบนเพื่อสร้างแฟ้มงานแรกและเริ่มปักเสาบนแผนที่ได้ทันที</p>
           </div>
         `;
         lucide.createIcons();
@@ -1902,48 +2049,51 @@
       }
 
       container.innerHTML = userJobs.map(job => {
+        const isCurrent = hasEnteredWorkspace && appState && appState.id === job.id;
         const poleCount = Array.isArray(job.poles) ? job.poles.length : 0;
         const totalDist = Array.isArray(job.spans)
-          ? job.spans.reduce((acc, s) => acc + (s.manualDistance !== null ? s.manualDistance : s.gpsDistance), 0)
+          ? job.spans.reduce((acc, s) => acc + (s.manualDistance !== null ? s.manualDistance : (s.gpsDistance || 0)), 0)
           : 0;
-        const isCurrent = hasEnteredWorkspace && job.id === appState.id;
+        const updatedDate = job.updatedAt
+          ? new Date(job.updatedAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })
+          : (job.surveyDate || '-');
 
         return `
           <div onclick="openSavedJob('${job.id}')"
-            class="group cursor-pointer bg-white hover:bg-amber-50/40 p-4 rounded-2xl border-2 ${isCurrent ? 'border-volt-500 ring-2 ring-volt-400/30' : 'border-slate-200 hover:border-volt-400'} shadow-sm transition flex items-center justify-between gap-3">
-            <div class="flex items-start gap-3 min-w-0">
-              <div class="w-11 h-11 rounded-2xl ${isCurrent ? 'bg-volt-500 text-navy-950' : 'bg-navy-900 text-volt-400'} flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                <i data-lucide="folder" class="w-5 h-5"></i>
+            class="group cursor-pointer bg-white p-4 rounded-3xl border-2 ${isCurrent ? 'border-volt-500 ring-2 ring-volt-400/30' : 'border-slate-200 hover:border-navy-900'} shadow-sm hover:shadow-md transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="w-8 h-8 rounded-xl ${isCurrent ? 'bg-volt-500 text-navy-950' : 'bg-navy-900 text-volt-400'} flex items-center justify-center shrink-0">
+                  <i data-lucide="folder" class="w-4 h-4"></i>
+                </span>
+                <h4 class="font-display font-bold text-sm sm:text-base text-navy-900 truncate">${escapeHtml(job.projectName)}</h4>
+                ${isCurrent ? '<span class="text-[10px] font-display font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">กำลังเปิดอยู่</span>' : ''}
               </div>
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <h4 class="font-display font-bold text-sm sm:text-base text-navy-900 truncate">${escapeHtml(job.projectName)}</h4>
-                  ${isCurrent ? '<span class="text-[10px] font-display font-bold bg-volt-500 text-navy-950 px-2 py-0.5 rounded-full">กำลังเปิดอยู่</span>' : ''}
-                </div>
-                <div class="flex items-center gap-3 text-xs text-slate-600 mt-1 flex-wrap">
-                  <span class="flex items-center gap-1 font-semibold text-navy-900">
-                    <i data-lucide="map-pin" class="w-3.5 h-3.5 text-volt-600"></i>
-                    ${poleCount} ต้น
-                  </span>
-                  <span class="flex items-center gap-1 font-semibold text-emerald-700">
-                    <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
-                    ${totalDist.toFixed(1)} ม.
-                  </span>
-                  ${job.surveyDate ? `<span class="text-slate-400">วันที่ ${escapeHtml(job.surveyDate)}</span>` : ''}
-                </div>
+              <div class="flex items-center gap-3 text-xs text-slate-600 pl-10 flex-wrap">
+                <span class="flex items-center gap-1 font-semibold text-navy-800">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-volt-600"></i>
+                  ${poleCount} ต้น
+                </span>
+                <span>•</span>
+                <span class="flex items-center gap-1 font-semibold text-emerald-700">
+                  <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+                  ${totalDist.toFixed(1)} ม.
+                </span>
+                <span>•</span>
+                <span class="text-slate-400 text-[11px]">อัปเดต ${escapeHtml(updatedDate)}</span>
               </div>
             </div>
 
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center justify-end gap-1.5 pl-10 sm:pl-0 shrink-0">
               <button type="button" onclick="event.stopPropagation(); openEditJobForm('${job.id}')"
                 class="p-2 rounded-xl text-slate-500 hover:text-navy-900 hover:bg-slate-100 transition" title="แก้ไขชื่องาน/วันที่">
-                <i data-lucide="edit-2" class="w-4 h-4 pointer-events-none"></i>
+                <i data-lucide="edit-3" class="w-4 h-4 pointer-events-none"></i>
               </button>
               <button type="button" onclick="event.stopPropagation(); confirmDeleteJob('${job.id}')"
-                class="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition" title="ลบแฟ้มงาน">
+                class="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition" title="ลบแฟ้มงาน (ย้ายไปถังขยะ)">
                 <i data-lucide="trash-2" class="w-4 h-4 pointer-events-none"></i>
               </button>
-              <span class="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-navy-900 group-hover:bg-volt-500 text-white group-hover:text-navy-950 font-display font-bold text-xs transition">
+              <span class="px-3.5 py-2 rounded-xl bg-navy-900 group-hover:bg-volt-500 text-white group-hover:text-navy-950 font-display font-bold text-xs flex items-center gap-1 transition">
                 <span>เปิดงาน</span>
                 <i data-lucide="chevron-right" class="w-3.5 h-3.5 pointer-events-none"></i>
               </span>
